@@ -2,7 +2,8 @@
 export const CATS = [
   ['food', 'Еда'], ['home', 'Жильё и счета'], ['transport', 'Транспорт'], ['fun', 'Личное и отдых'],
 ];
-export const MAX_HABITS = 3;
+export const MAX_HABITS = 3, MAX_CATS = 10;
+const baseCats = () => CATS.map(([id, name]) => ({ id, name }));
 
 // ---------- даты: везде строка ГГГГ-ММ-ДД по местному времени ----------
 const p2 = (n) => String(n).padStart(2, '0');
@@ -56,6 +57,16 @@ export function parseExpense(line) {
   const note = cap((t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length)).replace(/\s+/g, ' ').replace(/^[\s,.;:—–-]+|[\s,;:—–-]+$/g, ''));
   return { amount, note, cat: guessCat(note) };
 }
+// То же, но с категориями пользователя: сначала как в прошлый раз, потом по названию категории, потом по словарю
+const plain = (t) => t.toLowerCase().replace(/ё/g, 'е'), wordsOf = (t) => plain(t).split(/[^\p{L}]+/u).filter(Boolean);
+export const catOr = (s, k) => (s.cats.some((c) => c.id === k) ? k : 'fun');
+export const catName = (s, k) => s.cats.find((c) => c.id === catOr(s, k)).name;
+export function guess(s, note) {
+  const t = plain(note), w = wordsOf(note), same = t && s.expenses.findLast((e) => plain(e.note) === t); if (same) return catOr(s, same.cat);
+  const own = s.cats.find((c) => c.id !== 'fun' && wordsOf(c.name).some((x) => x.length > 3 && w.some((y) => y.startsWith(x.slice(0, Math.max(4, x.length - 2))))));
+  return own ? own.id : catOr(s, guessCat(note));
+}
+export const expense = (s, line) => { const p = parseExpense(line); return p && { ...p, cat: guess(s, p.note) }; };
 export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export const lines = (t) => t.split(/\n+/).map((x) => x.trim()).filter(Boolean);
 export const plural = (n, one, few, many) => {
@@ -69,7 +80,7 @@ export const WATER = 2.5;
 export const TYPES = [['gym', 'Зал'], ['run', 'Бег'], ['walk', 'Ходьба'], ['home', 'Дома'], ['other', 'Другое']];
 export const empty = () => ({
   v: 2, tasks: [], ideas: [], expenses: [], incomes: [], salary: null, limit: null, goals: [], moves: [], debts: [], payments: [],
-  habits: [], health: {}, waterNorm: WATER, workouts: [], types: [], body: [], shots: [], diary: {}, subjects: [], study: [], shifts: [],
+  cats: baseCats(), kgGoal: null, habits: [], health: {}, waterNorm: WATER, workouts: [], types: [], body: [], shots: [], diary: {}, subjects: [], study: [], shifts: [],
   evenings: [], badges: {}, seen: {}, lastBackup: null, started: null,
 });
 
@@ -106,8 +117,10 @@ export function normalize(raw) {
   const s = empty();
   s.tasks = list(raw.tasks, (o) => str(o.text) && { id: id(o), text: str(o.text), day: day(o.day), done: day(o.done), ...(ref(o.step) && { step: ref(o.step) }) });
   s.ideas = list(raw.ideas, (o) => str(o.text, 5000) && { id: id(o), text: str(o.text, 5000), at: day(o.at) });
+  const cats = list(raw.cats, (o) => ref(o.id) && str(o.name, 40).trim() && { id: ref(o.id), name: str(o.name, 40).trim() }).filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i);
+  if (cats.length) { s.cats = cats.slice(0, MAX_CATS); if (!s.cats.some((c) => c.id === 'fun')) s.cats[Math.min(s.cats.length, MAX_CATS - 1)] = baseCats().at(-1); }
   s.expenses = list(raw.expenses, (o) => int(o.amount, 1, CENTS) && day(o.date) && {
-    id: id(o), amount: o.amount, date: o.date, note: str(o.note), cat: CATS.some(([k]) => k === o.cat) ? o.cat : 'fun' });
+    id: id(o), amount: o.amount, date: o.date, note: str(o.note), cat: catOr(s, o.cat) });
   s.incomes = list(raw.incomes, (o) => int(o.amount, 1, CENTS) && day(o.date) && { id: id(o), amount: o.amount, date: o.date, note: str(o.note), salary: !!o.salary });
   const w = obj(raw.salary);
   if (int(w.amount, 1, CENTS) && day(w.next)) s.salary = { amount: w.amount, next: w.next, anchor: int(w.anchor, 1, 31) ?? +w.next.slice(8) };
@@ -115,7 +128,7 @@ export function normalize(raw) {
   s.goals = list(raw.goals, (o) => str(o.name) && {
     id: id(o), name: str(o.name), due: day(o.due), created: day(o.created), done: day(o.done), target: int(o.target, 1, CENTS), saved: int(o.saved, 0, CENTS) ?? 0, cover: ref(o.cover),
     steps: list(o.steps, (x) => str(x.text) && { id: id(x), text: str(x.text), done: day(x.done) }) });
-  s.moves = list(raw.moves, (o) => ref(o.goal) && int(o.amount, 1, CENTS) && day(o.date) && { id: id(o), goal: ref(o.goal), amount: o.amount, date: o.date });
+  s.moves = list(raw.moves, (o) => ref(o.goal) && int(o.amount, -CENTS, CENTS) && day(o.date) && { id: id(o), goal: ref(o.goal), amount: o.amount, date: o.date });
   s.debts = list(raw.debts, (o) => str(o.who) && int(o.amount, 1, CENTS) && { id: id(o), who: str(o.who), amount: o.amount, mine: !!o.mine });
   s.payments = list(raw.payments, (o) => str(o.name) && int(o.amount, 1, CENTS) && day(o.date) && {
     id: id(o), name: str(o.name), amount: o.amount, date: o.date, anchor: int(o.anchor, 1, 31) ?? +o.date.slice(8), monthly: !!o.monthly });
@@ -126,6 +139,8 @@ export function normalize(raw) {
   s.workouts = list(raw.workouts, (o) => day(o.date) && slim({ id: id(o), date: o.date, type: ref(o.type) || 'other', min: int(o.min, 1, 1440), km: num(o.km, .01, 1000), note: str(o.note) || null,
     sets: Array.isArray(o.sets) && o.sets.length ? list(o.sets, (x) => str(x.ex, 80) && int(x.reps, 1, 1000) && { ex: str(x.ex, 80), kg: num(x.kg, 0, 1000) ?? 0, reps: x.reps, n: int(x.n, 1, 50) ?? 1 }) : null }));
   s.body = list(raw.body, (o) => { const r = slim({ date: day(o.date), kg: num(o.kg, 20, 400), waist: num(o.waist, 30, 300), chest: num(o.chest, 30, 300) }); return r.date && Object.keys(r).length > 1 && r; });
+  const kg = obj(raw.kgGoal), aim = num(kg.kg, 20, 400);
+  if (aim) s.kgGoal = { kg: aim, start: num(kg.start, 20, 400), date: day(kg.date) };
   s.shots = list(raw.shots, (o) => day(o.date) && ref(o.photo) && { id: id(o), date: o.date, photo: ref(o.photo) });
   s.diary = byDay(raw.diary, (o) => ({ text: str(o.text, 20000) || null, photo: ref(o.photo) }));
   s.subjects = list(raw.subjects, (o) => str(o.name, 80) && { id: id(o), name: str(o.name, 80), level: str(o.level, 60), exam: day(o.exam) });
@@ -204,13 +219,13 @@ export function month(s, ym, today) {
   return {
     spent, dim, cum, due, left, daysLeft,
     perDay: cur && left !== null ? Math.max(0, Math.floor((left - due) / daysLeft / 100) * 100) : null,
-    cats: CATS.map(([k, name]) => ({ k, name, amount: sum(ex.filter((e) => e.cat === k)) })).sort((a, b) => b.amount - a.amount),
+    cats: s.cats.map(({ id: k, name }) => ({ k, name, amount: sum(ex.filter((e) => e.cat === k)) })).sort((a, b) => b.amount - a.amount),
   };
 }
 export function pay(s, pid, today) {
   const p = s.payments.find((x) => x.id === pid);
   if (!p) return;
-  s.expenses.push({ id: uid(), amount: p.amount, cat: 'home', note: p.name, date: today });
+  s.expenses.push({ id: uid(), amount: p.amount, cat: catOr(s, 'home'), note: p.name, date: today });
   if (p.monthly) p.date = nextMonth(p.date, p.anchor);
   else s.payments = s.payments.filter((x) => x !== p);
 }
@@ -219,10 +234,12 @@ export function getSalary(s, today) {
   s.incomes.push({ id: uid(), amount: s.salary.amount, date: today, note: 'Зарплата', salary: true });
   s.salary.next = nextMonth(s.salary.next, s.salary.anchor);
 }
-export function save(s, gid, amount, date) {
-  s.goals.find((g) => g.id === gid).saved += amount;
-  s.moves.push({ id: uid(), goal: gid, amount, date });
-}
+// Накопления: сумма цели меняется вместе с движениями, минус значит «снято»
+const shiftSaved = (s, gid, by) => { const g = s.goals.find((x) => x.id === gid); if (g) g.saved = Math.max(0, g.saved + by); };
+export function save(s, gid, amount, date) { shiftSaved(s, gid, amount); s.moves.push({ id: uid(), goal: gid, amount, date }); }
+export function setMove(s, mid, amount, date) { const m = s.moves.find((x) => x.id === mid); shiftSaved(s, m.goal, amount - m.amount); m.amount = amount; m.date = date; }
+export function dropMove(s, mid) { const m = s.moves.find((x) => x.id === mid); if (!m) return; shiftSaved(s, m.goal, -m.amount); s.moves = s.moves.filter((x) => x !== m); }
+export function dropCat(s, k) { if (k === 'fun') return; for (const e of s.expenses) if (e.cat === k) e.cat = 'fun'; s.cats = s.cats.filter((c) => c.id !== k); }
 
 // ---------- цели ----------
 export const daysTo = (d, today) => Math.round((toDate(d) - toDate(today)) / 864e5);
@@ -253,6 +270,22 @@ export function records(s) {
     }
   }
   return { lifts: Object.values(ex).sort((a, b) => b.date.localeCompare(a.date)), dist: out };
+}
+// История каждого упражнения: одна точка на тренировку, вес лучшего подхода и общий объём
+export function lifts(s) {
+  const m = {};
+  for (const w of [...s.workouts].sort((a, b) => a.date.localeCompare(b.date))) for (const x of w.sets || []) {
+    const o = (m[x.ex.toLowerCase()] ||= { key: x.ex.toLowerCase(), list: [] }); o.name = x.ex; let p = o.list.at(-1);
+    if (p?.id !== w.id) o.list.push(p = { id: w.id, date: w.date, kg: -1, reps: 0, vol: 0 });
+    if (x.kg > p.kg || (x.kg === p.kg && x.reps > p.reps)) { p.kg = x.kg; p.reps = x.reps; } p.vol += x.kg * x.reps * x.n;
+  }
+  return Object.values(m).sort((a, b) => b.list.at(-1).date.localeCompare(a.list.at(-1).date));
+}
+// Цель по весу работает в обе стороны: и сбросить, и набрать
+export function kgState(s) {
+  const g = s.kgGoal, all = s.body.filter((x) => x.kg), last = all.at(-1)?.kg; if (!g || !last) return null;
+  const start = g.start ?? (all.find((x) => !g.date || x.date >= g.date) || all.at(-1)).kg, way = start - g.kg, ok = way > 0 ? last <= g.kg : way < 0 ? last >= g.kg : last === g.kg;
+  return { left: Math.round(Math.abs(last - g.kg) * 10) / 10, ok, share: ok ? 1 : way ? Math.max(0, Math.min(1, (start - last) / way)) : 0 };
 }
 // Связи: сравниваем дни «с» и «без». Нужны хотя бы 5 дней с каждой стороны и заметная разница.
 export function links(s, today, days = 90) {

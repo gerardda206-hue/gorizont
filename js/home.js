@@ -9,6 +9,7 @@ import { payRow, sortedPays, salaryRow } from './money.js';
 import { setWater } from './health.js';
 import { evening, backup, settings } from './app.js';
 import { storyCalls } from './graphs.js';
+import { find, finder } from './search.js';
 
 export const planets = [
   { id: 'tasks', name: 'Дела', seed: 1.13, sea: '#0b4f86', coast: '#2fb3b0', land: '#3f7a3c', dry: '#a58a55', atmo: '#5cc8ff' },
@@ -93,12 +94,12 @@ export function sync(prev) {
   if (k === 'home') { $('hero').replaceChildren(); caption(sys ? Math.max(0, sys.front) : 0, true); if (flatMode) plain(); return; }
   $('now').replaceChildren(); if (!isSphere(k)) return $('hero').replaceChildren(); const p = planets[i], tab = k === 'tasks' || k === 'money';
   $('hero').style.setProperty('--hue', TINT[k]);
-  $('hero').replaceChildren(...flat([!tab && h('button', { class: 'round', 'data-k': 'home', 'aria-label': 'Назад на главную', onclick: () => app.go('home') }, icon('left')), h('div', { class: prev !== k ? 'in' : '' }, h('h1', null, p.name), h('p', null, `Планета ${word(p.life)}, жизнь ${Math.round(p.life * 100)}%`), p.life < .15 && h('p', { class: 'how' }, HOW[k]))]));
+  $('hero').replaceChildren(...flat([!tab && h('button', { class: 'round', 'data-k': 'home', 'aria-label': 'Назад на главную', onclick: () => app.go('home') }, icon('left')), finder(), h('div', { class: prev !== k ? 'in' : '' }, h('h1', null, p.name), h('p', null, `Планета ${word(p.life)}, жизнь ${Math.round(p.life * 100)}%`), p.life < .15 && h('p', { class: 'how' }, HOW[k]))]));
 }
 export function mount() {
   const stage = $('stage');
   spots = planets.map((p, i) => h('button', { onclick: () => tap(i) }, h('span', { 'aria-hidden': 'true' }, p.name))); $('spots').append(...spots);
-  $('gear').append(icon('gear')); $('gear').addEventListener('click', settings);
+  $('find').append(icon('find')); $('find').addEventListener('click', find); $('gear').append(icon('gear')); $('gear').addEventListener('click', settings);
   const inset = () => parseFloat(getComputedStyle(stage).paddingTop) || 0;
   try { sky = backdrop($('sky')); } catch (e) { console.warn(e.message); }
   let px = null, sum = 0;

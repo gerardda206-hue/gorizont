@@ -1,6 +1,6 @@
 import * as L from './logic.js';
 import { h, icon, calm } from './dom.js';
-import { app, st, commit, toast, undo, redraw, openSheet, formSheet, form, field, chips, primary, quiet, add, date, card, call, rel, dm, wdFull, nTasks, WD, $ } from './ui.js';
+import { app, st, commit, toast, undo, redraw, openSheet, formSheet, form, field, chips, primary, quiet, add, date, card, call, rel, dm, wdFull, nTasks, WD, $, vanish, swiper } from './ui.js';
 let seg = 'week', shift = 0;
 export const reset = () => { shift = 0; };
 
@@ -13,23 +13,8 @@ export function row(t) {
   const face = h('div', { class: 'face' }, h('button', { class: 'tick', role: 'checkbox', 'aria-label': t.text, 'aria-checked': String(!!t.done), 'data-k': 't' + t.id, onclick: () => toggle(t) }, icon('check')),
     h('button', { class: 'text', onclick: () => edit(t.id) }, t.text), !t.done && h('button', { class: 'later', 'aria-label': `${late ? 'Перенести на завтра' : 'Перенести на день позже'}: ${t.text}`, onclick: () => move() }, icon('later')));
   const li = h('li', { class: 'swipe' + (t.done ? ' done' : '') + (app.flash === t.id ? ' just' : '') }, h('div', { class: 'under', 'aria-hidden': 'true' }, yes, no), face);
-  function move() {
-    li.inert = true; li.style.height = li.offsetHeight + 'px'; void li.offsetHeight; li.style.height = 0; li.style.opacity = 0;
-    setTimeout(() => commit((d) => { const x = find(d, t.id); if (x) x.day = to; }, late ? 'Перенесено на завтра' : `Перенесено: ${rel(to)}`), calm() ? 0 : 260);
-  }
-  let x0 = null, y0, dx = 0, on = false;
-  li.addEventListener('pointerdown', (e) => { if (e.button) return; x0 = e.clientX; y0 = e.clientY; dx = 0; on = false; li.classList.remove('back'); });
-  li.addEventListener('pointermove', (e) => {
-    if (x0 === null) return; dx = e.clientX - x0;
-    if (!on) { if (Math.abs(dx) < 9 || Math.abs(dx) < Math.abs(e.clientY - y0)) return; on = true; li.setPointerCapture(e.pointerId); }
-    if (t.done && dx < 0) dx = 0;
-    const lim = li.offsetWidth * .3; face.style.transform = `translateX(${Math.abs(dx) > lim ? Math.sign(dx) * (lim + (Math.abs(dx) - lim) * .45) : dx}px)`;
-    yes.classList.toggle('on', dx > lim * .55); no.classList.toggle('on', dx < -lim * .55);
-  });
-  const end = (ok) => { if (x0 === null) return; x0 = null; if (!on) return; setTimeout(() => { on = false; }, 0); const lim = li.offsetWidth * .3 * .85; li.classList.add('back'); if (ok && dx < -lim) { face.style.transform = 'translateX(-105%)'; move(); } else { face.style.transform = ''; if (ok && dx > lim) toggle(t, true); } yes.classList.remove('on'); no.classList.remove('on'); };
-  li.addEventListener('pointerup', () => end(true)); li.addEventListener('pointercancel', () => end(false));
-  li.addEventListener('click', (e) => { if (on) { e.stopPropagation(); e.preventDefault(); on = false; } }, true);
-  return li;
+  function move() { vanish(li, () => commit((d) => { const x = find(d, t.id); if (x) x.day = to; }, late ? 'Перенесено на завтра' : `Перенесено: ${rel(to)}`)); }
+  return swiper(li, face, { yes, no, right: () => toggle(t, true), left: t.done ? null : move });
 }
 
 function dayOptions() {
@@ -53,7 +38,7 @@ export function edit(id) {
     (s) => quiet('Удалить дело', () => { s.close(); commit((x) => { x.tasks = x.tasks.filter((y) => y.id !== id); }, 'Дело удалено'); }, 'danger'));
 }
 const create = (d) => taskForm('Новое дело', { text: '', day: d }, (x, dd) => commit((s) => s.tasks.push({ id: L.uid(), text: x, day: dd, done: null }), dd ? `Добавлено: ${rel(dd)}` : 'Добавлено в «Потом»'));
-function editIdea(id) {
+export function editIdea(id) {
   const i = st().ideas.find((x) => x.id === id); if (!i) return;
   formSheet('Идея', (s) => [form([field('Мысль', h('textarea', { name: 'text', rows: 5, maxlength: 5000, value: i.text }))],
     (f) => { const x = f.text.trim(); if (!x) return 'Идея не может быть пустой.'; s.close(); commit((d) => { d.ideas.find((y) => y.id === id).text = x; }, 'Идея сохранена'); }),

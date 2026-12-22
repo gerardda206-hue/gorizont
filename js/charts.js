@@ -14,6 +14,7 @@ function scrub(svg, n, xOf, readout, text, mark) {
     e.preventDefault(); show(Math.max(0, Math.min(n - 1, (cur < 0 ? n - 1 : cur) + (e.key === 'ArrowRight' ? (cur < 0 ? 0 : 1) : -1))));
   });
 }
+export const table = (head, rows) => h('details', { class: 'tbl' }, h('summary', null, 'Показать числами'), h('table', null, h('thead', null, h('tr', null, head.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', null, rows.map((r) => h('tr', null, r.map((x, i) => h(i ? 'td' : 'th', i ? null : { scope: 'row' }, x)))))));
 const cls = (enter) => (enter && !calm() ? 'chart draw' : 'chart');
 
 // Траты с начала месяца нарастающим итогом против ровного темпа к лимиту
@@ -57,13 +58,26 @@ export function daysChart({ title, days, values, max, text, summary, kind = 'bar
   return h('div', { class: 'mini ' + kind + (tint ? ' t-' + tint : '') }, h('div', { class: 'row' }, h('h3', null, title), readout), svg);
 }
 
-// Линия по датам с пропусками: вес и замеры
-export function lineChart({ title, pts, unit, enter }) {
-  const H = 130, top = 16, bot = H - 24, t0 = +toDate(pts[0].d), t1 = +toDate(pts.at(-1).d), vs = pts.map((p) => p.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = Math.max(.5, (hi - lo) * .15), one = (v) => v.toLocaleString('ru-RU', { maximumFractionDigits: 1 }), dm = (d) => toDate(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
+// Два ряда столбиков по месяцам: доходы и траты
+export function duoChart({ title, months, a, b, names, text, summary, enter }) {
+  const H = 150, top = 20, bot = H - 22, step = (W - 8) / months.length, bw = Math.min(12, (step - 8) / 2), max = Math.max(...a, ...b, 1), x = (i) => 4 + step * (i + .5), y = (v) => bot - v / max * (bot - top), every = months.length > 8 ? 2 : 1;
+  const readout = h('p', { class: 'readout', 'aria-live': 'polite' }, summary);
+  const col = (v, l, i, c) => { if (!v) return h('line', { class: 'none', x1: l + 1, x2: l + bw - 1, y1: bot, y2: bot }); const t = Math.min(y(v), bot - 4), r = l + bw, q = Math.min(4, bw / 2); return h('path', { class: 'col ' + c, style: { '--i': i }, d: `M${l} ${bot}V${t + q}Q${l} ${t} ${l + q} ${t}H${r - q}Q${r} ${t} ${r} ${t + q}V${bot}Z` }); };
+  const marks = months.map((_, i) => h('g', null, col(a[i], x(i) - bw - 1, i, 'inn'), col(b[i], x(i) + 1, i, 'out')));
+  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}. ${months.map((_, i) => text(i)).join('; ')}` }, h('line', { class: 'axis', x1: 4, x2: W - 4, y1: top, y2: top, opacity: .5 }), h('text', { x: 4, y: top - 6 }, euro(Math.round(max / 100) * 100)), h('line', { class: 'axis', x1: 4, x2: W - 4, y1: bot, y2: bot }), marks,
+    months.map((m, i) => (months.length - 1 - i) % every === 0 && h('text', { x: x(i), y: H - 5, 'text-anchor': 'middle' }, toDate(m + '-01').toLocaleDateString('ru-RU', { month: 'short' }).slice(0, 3))));
+  scrub(svg, months.length, x, readout, text, (i) => marks.forEach((m, k) => m.classList.toggle('dim', i >= 0 && k !== i)));
+  return h('div', null, readout, h('div', { class: 'duo-key', 'aria-hidden': 'true' }, h('i', { class: 'inn' }), names[0], h('i', { class: 'out' }), names[1]), svg);
+}
+
+// Линия по датам с пропусками: вес, замеры, упражнения, накопления. goal рисует пунктир цели
+export function lineChart({ title, pts, unit, enter, goal = null, say }) {
+  const H = 130, top = 16, bot = H - 24, t0 = +toDate(pts[0].d), t1 = +toDate(pts.at(-1).d), vs = pts.map((p) => p.v), min = Math.min(...vs), top0 = Math.max(...vs), lo = goal === null ? min : Math.min(min, goal), hi = goal === null ? top0 : Math.max(top0, goal), pad = Math.max(hi - lo ? 0 : .5, (hi - lo) * .15), one = (v) => v.toLocaleString('ru-RU', { maximumFractionDigits: 1 }), full = say || ((v) => `${one(v)} ${unit}`), dm = (d) => toDate(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
   const x = (i) => 8 + (t1 === t0 ? .5 : (toDate(pts[i].d) - t0) / (t1 - t0)) * (W - 48), y = (v) => bot - (v - lo + pad) / (hi - lo + 2 * pad) * (bot - top), d = 'M' + pts.map((p, i) => `${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join('L');
-  const readout = h('p', { class: 'readout' }, `От ${one(lo)} до ${one(hi)} ${unit}`), dot = h('circle', { class: 'dot', r: 5, cx: x(pts.length - 1), cy: y(vs.at(-1)) });
-  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}: ${pts.map((p) => `${dm(p.d)} ${one(p.v)}`).join('; ')}` }, h('line', { class: 'axis', x1: 8, x2: W - 8, y1: bot, y2: bot }), lo !== hi && [lo, hi].map((v) => h('text', { x: W - 8, y: y(v) + 4, 'text-anchor': 'end' }, one(v))),
+  const readout = h('p', { class: 'readout' }, say ? `От ${say(min)} до ${say(top0)}` : `От ${one(min)} до ${one(top0)} ${unit}`), dot = h('circle', { class: 'dot', r: 5, cx: x(pts.length - 1), cy: y(vs.at(-1)) });
+  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}: ${pts.map((p) => `${dm(p.d)} ${full(p.v)}`).join('; ')}${goal === null ? '' : `. Цель ${full(goal)}`}` }, h('line', { class: 'axis', x1: 8, x2: W - 8, y1: bot, y2: bot }), min !== top0 && !say && [min, top0].map((v) => h('text', { x: W - 8, y: y(v) + 4, 'text-anchor': 'end' }, one(v))),
+    goal !== null && [h('line', { class: 'ref', x1: 8, x2: W - 40, y1: y(goal), y2: y(goal) }), h('text', { x: 8, y: y(goal) - 7 }, `Цель ${full(goal)}`)],
     h('path', { class: 'area', d: `${d}L${x(pts.length - 1)} ${bot}L${x(0)} ${bot}Z` }), h('path', { class: 'line', d, pathLength: 1 }), dot, h('text', { x: 8, y: H - 5 }, dm(pts[0].d)), h('text', { x: W - 40, y: H - 5, 'text-anchor': 'end' }, dm(pts.at(-1).d)));
-  scrub(svg, pts.length, x, readout, (i) => `${dm(pts[i].d)}: ${one(pts[i].v)} ${unit}`, (i) => { const k = i < 0 ? pts.length - 1 : i; dot.setAttribute('cx', x(k)); dot.setAttribute('cy', y(vs[k])); });
+  scrub(svg, pts.length, x, readout, (i) => `${dm(pts[i].d)}: ${full(pts[i].v)}`, (i) => { const k = i < 0 ? pts.length - 1 : i; dot.setAttribute('cx', x(k)); dot.setAttribute('cy', y(vs[k])); });
   return h('div', null, readout, svg);
 }

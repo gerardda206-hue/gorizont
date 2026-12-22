@@ -94,6 +94,34 @@ export function form(kids, submit, label = 'Сохранить') {
 }
 export const remover = (s, label, key, id, msg) => quiet(label, () => { s.close(); commit((d) => { d[key] = d[key].filter((x) => x.id !== id); }, msg); }, 'danger');
 export const upsert = (arr, o) => { const k = arr.findIndex((x) => x.id === o.id); k < 0 ? arr.push(o) : (arr[k] = o); };
+// Строка уезжает и схлопывается, потом выполняется действие
+export function vanish(li, fn) { li.inert = true; li.style.height = li.offsetHeight + 'px'; void li.offsetHeight; li.style.height = 0; li.style.opacity = 0; setTimeout(fn, calm() ? 0 : 260); }
+// Свайп строки: right и left это действия, yes и no подсвечиваются под строкой
+export function swiper(li, face, { yes, no, right, left }) {
+  let x0 = null, y0, dx = 0, on = false;
+  li.addEventListener('pointerdown', (e) => { if (e.button) return; x0 = e.clientX; y0 = e.clientY; dx = 0; on = false; li.classList.remove('back'); });
+  li.addEventListener('pointermove', (e) => {
+    if (x0 === null) return; dx = e.clientX - x0;
+    if (!on) { if (Math.abs(dx) < 9 || Math.abs(dx) < Math.abs(e.clientY - y0)) return; on = true; li.setPointerCapture(e.pointerId); }
+    if ((!left && dx < 0) || (!right && dx > 0)) dx = 0;
+    const lim = li.offsetWidth * .3; face.style.transform = `translateX(${Math.abs(dx) > lim ? Math.sign(dx) * (lim + (Math.abs(dx) - lim) * .45) : dx}px)`;
+    yes?.classList.toggle('on', dx > lim * .55); no?.classList.toggle('on', dx < -lim * .55);
+  });
+  const end = (ok) => { if (x0 === null) return; x0 = null; if (!on) return; setTimeout(() => { on = false; }, 0); const lim = li.offsetWidth * .3 * .85; li.classList.add('back'); if (ok && dx < -lim) { face.style.transform = 'translateX(-105%)'; left(); } else { face.style.transform = ''; if (ok && dx > lim) right(); } yes?.classList.remove('on'); no?.classList.remove('on'); };
+  li.addEventListener('pointerup', () => end(true)); li.addEventListener('pointercancel', () => end(false));
+  li.addEventListener('click', (e) => { if (on) { e.stopPropagation(); e.preventDefault(); on = false; } }, true);
+  return li;
+}
+// Строка, которую можно удалить свайпом влево или корзиной. bin: false, когда в строке уже есть своя кнопка
+export function delRow(name, act, kids, bin = true) {
+  const no = h('span', { class: 'del' }, 'Удалить', icon('bin')), go = () => vanish(li, act), face = h('div', { class: 'face line' }, kids, bin && h('button', { type: 'button', class: 'later', 'aria-label': `Удалить: ${name}`, onclick: go }, icon('bin')));
+  const li = h('li', { class: 'swipe wipe' }, h('div', { class: 'under', 'aria-hidden': 'true' }, h('span'), no), face);
+  return swiper(li, face, { no, left: go });
+}
+export const drop = (key, id, msg) => () => commit((d) => { d[key] = d[key].filter((x) => x.id !== id); }, msg);
+export const SWIPE = 'Нажми на запись, чтобы исправить. Смахни влево или нажми корзину, чтобы удалить.';
+// Вкладки внутри раздела
+export const segs = (label, opts, value, pick) => h('div', { class: 'glass segbar', role: 'group', 'aria-label': label }, opts.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(v === value), 'data-k': 'seg-' + v, onclick: () => v !== value && pick(v) }, t)));
 export const card = (title, ...kids) => h('section', { class: 'glass card' }, title && h('h2', null, title), kids);
 export const call = (title, small, onclick, cls = '') => h('button', { class: 'glass card call ' + cls, onclick }, h('span', null, h('b', null, title), h('small', null, small)), icon('right'));
 export const stepper = (title, prev, next, k, off) => h('div', { class: 'row' }, h('button', { class: 'round', 'aria-label': 'Назад', 'data-k': k + 'p', onclick: prev }, icon('left')), h('h2', null, title), h('button', { class: 'round', disabled: off, 'aria-label': 'Вперёд', 'data-k': k + 'n', onclick: next }, icon('right')));

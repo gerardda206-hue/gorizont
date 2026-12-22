@@ -5,9 +5,10 @@ import * as T from './stats.js';
 import { h, icon, calm } from './dom.js';
 import { app, st, openSheet, chips, primary, quiet, call, card, stepper, euro, plural, cap, dm, rel, wdFull, fmt, monthName, one, hours, nTasks, nDays, TINT, NAME, photo, flat } from './ui.js';
 import { MOODS } from './health.js';
+import { table } from './charts.js';
+import { finder } from './search.js';
 let metric = 'mood', ym = null, pickCell = null;
 export const reset = () => { ym = null; pickCell = null; };
-const table = (head, rows) => h('details', { class: 'tbl' }, h('summary', null, 'Показать числами'), h('table', null, h('thead', null, h('tr', null, head.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', null, rows.map((r) => h('tr', null, r.map((x, i) => h(i ? 'td' : 'th', i ? null : { scope: 'row' }, x)))))));
 
 // ---------- карта года: 12 строк-месяцев ----------
 const METRICS = { mood: ['Настроение', 'health', (v) => MOODS[v - 1].toLowerCase()], tasks: ['Дела', 'tasks', nTasks], money: ['Траты', 'money', euro], sport: ['Спорт', 'health', hours], study: ['Учёба', 'study', hours] };
@@ -28,7 +29,7 @@ function yearCard() {
 }
 
 // ---------- поток денег ----------
-const FLOW = { food: '#26aebb', home: '#c98a1e', transport: '#9a78f0', fun: '#e0688a', goals: '#5b8def', rest: '#7aaf35' };
+const FLOW = { food: '#26aebb', home: '#c98a1e', transport: '#9a78f0', fun: '#e0688a', goals: '#5b8def', rest: '#7aaf35' }, hueOf = (k) => FLOW[k] || '#7f8aa3'; // свои категории серые, их различают подписи
 function flowCard() {
   ym ||= app.day.slice(0, 7); const f = T.flow(st(), ym), cur = ym === app.day.slice(0, 7), turn = (n) => { ym = L.addMonths(ym, n); app.enter = 'soft'; app.render(); }, head = [h('h2', null, 'Поток денег'), h('div', { class: 'gap' }, stepper(monthName(ym), () => turn(-1), () => turn(1), 'f', cur))];
   if (!f.total) return h('section', { class: 'glass card t-money' }, head, h('p', { class: 'hint gap' }, 'В этом месяце записей нет.'));
@@ -36,13 +37,13 @@ function flowCard() {
   const parts = f.out.map((x) => { const a = Math.max(2, x.v / f.total * full), o = { ...x, a, ya, yb, h: Math.max(4, a) }; ya += a; yb += Math.max(34, o.h) + 8; return o; }), H = Math.max(ya, yb - 8) + 4, off = (H - ya) / 2;
   const base = f.inn ? `Пришло ${euro(f.inn)}${f.extra ? `, ещё ${euro(f.extra)} взято из запасов` : ''}` : `Доходов нет, ушло ${euro(f.used)}`, readout = h('p', { class: 'readout', 'aria-live': 'polite' }, base), text = (p) => `${p.name}: ${euro(p.v)}, ${pct(p.v)}%`;
   const id = (k) => 'fl-' + k, gs = [];
-  const grad = (k) => h('linearGradient', { id: id(k) }, h('stop', { offset: 0, 'stop-color': '#7aaf35', 'stop-opacity': .25 }), h('stop', { offset: 1, 'stop-color': FLOW[k], 'stop-opacity': .7 }));
+  const grad = (k) => h('linearGradient', { id: id(k) }, h('stop', { offset: 0, 'stop-color': '#7aaf35', 'stop-opacity': .25 }), h('stop', { offset: 1, 'stop-color': hueOf(k), 'stop-opacity': .7 }));
   const show = (i) => { readout.textContent = i < 0 ? base : text(parts[i]); gs.forEach((g, j) => g.classList.toggle('dim', i >= 0 && i !== j)); };
   const inH = f.inn / f.total * ya;
   const svg = h('svg', { viewBox: `0 0 ${W} ${H.toFixed(0)}`, class: 'chart flow' + (app.enter && !calm() ? ' draw' : ''), role: 'img', tabindex: 0, 'data-k': 'flow', 'aria-label': `Поток денег, ${monthName(ym)}. ${base}. ${parts.map(text).join('; ')}` }, h('defs', null, parts.map((p) => grad(p.k))),
     f.inn > 0 && h('rect', { x: 0, y: off, width: 10, height: inH, rx: 4, fill: '#7aaf35' }), f.extra > 0 && h('rect', { x: 0, y: off + inH + (f.inn ? 2 : 0), width: 10, height: Math.max(2, ya - inH - 2), rx: 4, fill: '#66718a' }),
     parts.map((p, i) => { const a0 = off + p.ya + .75, a1 = off + p.ya + p.a - .75, b0 = p.yb + 2 + (Math.max(34, p.h) - p.h) / 2, b1 = b0 + p.h, mid = (xa + xb) / 2, my = (b0 + b1) / 2;
-      return gs[i] = h('g', { style: { '--i': i } }, h('path', { d: `M${xa} ${a0}C${mid} ${a0} ${mid} ${b0} ${xb} ${b0}V${b1}C${mid} ${b1} ${mid} ${a1} ${xa} ${a1}Z`, fill: `url(#${id(p.k)})` }), h('rect', { x: xb + 2, y: b0, width: 6, height: p.h, rx: 3, fill: FLOW[p.k] }), h('text', { x: xb + 18, y: my - 2, class: 'nm' }, p.name), h('text', { x: xb + 18, y: my + 14 }, `${euro(p.v)}, ${pct(p.v)}%`)); }));
+      return gs[i] = h('g', { style: { '--i': i } }, h('path', { d: `M${xa} ${a0}C${mid} ${a0} ${mid} ${b0} ${xb} ${b0}V${b1}C${mid} ${b1} ${mid} ${a1} ${xa} ${a1}Z`, fill: `url(#${id(p.k)})` }), h('rect', { x: xb + 2, y: b0, width: 6, height: p.h, rx: 3, fill: hueOf(p.k) }), h('text', { x: xb + 18, y: my - 2, class: 'nm' }, p.name), h('text', { x: xb + 18, y: my + 14 }, `${euro(p.v)}, ${pct(p.v)}%`)); }));
   const at = (e) => { const b = svg.getBoundingClientRect(), y = (e.clientY - b.top) * W / b.width; show(parts.reduce((k, p, i) => (y >= p.yb ? i : k), 0)); };
   svg.addEventListener('pointerdown', at); svg.addEventListener('pointermove', at); for (const ev of ['pointerleave', 'pointercancel', 'blur']) svg.addEventListener(ev, () => show(-1)); let cur2 = -1;
   svg.addEventListener('keydown', (e) => { const k = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (k) { e.preventDefault(); show(cur2 = Math.max(0, Math.min(parts.length - 1, cur2 + k))); } });
@@ -123,6 +124,6 @@ export function celebrate(silent) {
   openSheet('Редкое достижение', (s) => [h('div', { class: 'prize' }, medal(true), h('h3', null, fresh[0].name), h('p', { class: 'hint' }, fresh.map((x) => x.text).join('. '))), primary('Здорово', { onclick: s.close })], { tint: 'goals' });
 }
 
-export const view = () => [h('header', { class: 'title' }, h('h1', null, 'Графики')),
+export const view = () => [h('header', { class: 'title' }, h('h1', null, 'Графики'), finder()),
   h('div', { class: 'two tales' }, [['week', 'Итоги недели'], ['month', 'Итоги месяца']].map(([k, t]) => h('button', { class: 'glass tale ' + k, onclick: () => story(k) }, h('b', null, t), h('small', null, 'Смотреть')))),
   wheelCard(), yearCard(), flowCard(), versusCard(), awardsCard()];

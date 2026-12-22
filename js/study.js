@@ -1,13 +1,13 @@
 import * as L from './logic.js';
 import { h, icon } from './dom.js';
-import { app, st, commit, formSheet, openSheet, form, field, text, date, primary, quiet, add, card, stepper, monthGrid, monthName, remover, upsert, number, cap, rel, dm, dmy, hours, nDays, plural, toast } from './ui.js';
+import { app, st, commit, formSheet, openSheet, form, field, text, date, primary, quiet, add, card, stepper, monthGrid, monthName, remover, delRow, drop, SWIPE, upsert, number, cap, rel, dm, dmy, hours, nDays, plural, toast } from './ui.js';
 import { daysChart } from './charts.js';
 let ym = null;
 export const reset = () => { ym = null; };
 const T = { tint: 'study' };
 export const shiftMin = (x) => { const m = (t) => +t.slice(0, 2) * 60 + +t.slice(3), d = m(x.to) - m(x.from); return d > 0 ? d : d + 1440; };
 
-function editSubject(id) {
+export function editSubject(id) {
   const o = st().subjects.find((x) => x.id === id) || {};
   formSheet(id ? 'Предмет' : 'Новый предмет', (s) => [form([field('Что учишь', text('name', o.name, { maxlength: 80, 'data-focus': !id, placeholder: 'Немецкий' })), field('Уровень сейчас (можно пропустить)', text('level', o.level, { maxlength: 60, placeholder: 'B1' })), field('Экзамен (можно пропустить)', date('exam', o.exam))], (f) => {
     if (!f.name.trim()) return 'Напиши название.'; s.close(); commit((d) => upsert(d.subjects, { id: id || L.uid(), name: cap(f.name.trim()), level: f.level.trim(), exam: L.isDay(f.exam) ? f.exam : null }), 'Предмет сохранён');
@@ -17,9 +17,9 @@ const log = (id, min, d = app.day) => commit((s) => { const x = s.study.find((y)
 const own = (o) => formSheet(o.name, (s) => form([field('Сколько минут', text('min', '', { inputmode: 'numeric', 'data-focus': true, placeholder: '45' })), field('Дата', date('date', app.day, { max: app.day }))], (f) => { const m = number(f.min); if (!Number.isInteger(m) || m < 1 || m > 1440) return 'Минуты пиши целым числом, например 45.'; if (!L.isDay(f.date) || f.date > app.day) return 'Выбери сегодняшнюю или прошедшую дату.'; s.close(); log(o.id, m, f.date); }), T);
 const name = (id) => st().subjects.find((x) => x.id === id)?.name || 'Удалённый предмет';
 const editTime = (x) => formSheet(name(x.subject), (s) => [form([field('Минуты', text('min', x.min, { inputmode: 'numeric' }))], (f) => { const m = number(f.min); if (!Number.isInteger(m) || m < 1 || m > 1440) return 'Минуты пиши целым числом.'; s.close(); commit((d) => { d.study.find((y) => y.id === x.id).min = m; }, 'Время сохранено'); }), remover(s, 'Удалить', 'study', x.id, 'Занятие удалено')], T);
-const journal = () => openSheet('Все занятия', () => h('ul', null, [...st().study].sort((a, b) => b.date.localeCompare(a.date)).map((x) => h('li', { class: 'line' }, h('button', { class: 'text', onclick: () => editTime(x) }, name(x.subject), h('small', null, cap(rel(x.date)))), h('b', null, hours(x.min))))), T);
+const journal = () => openSheet('Все занятия', () => [h('p', { class: 'hint' }, SWIPE), h('ul', null, [...st().study].sort((a, b) => b.date.localeCompare(a.date)).map((x) => delRow(`${name(x.subject)}, ${rel(x.date)}`, drop('study', x.id, 'Занятие удалено'), [h('button', { class: 'text', onclick: () => editTime(x) }, name(x.subject), h('small', null, cap(rel(x.date)))), h('b', null, hours(x.min))])))], T);
 
-function editShift(d, id) {
+export function editShift(d, id) {
   const last = st().shifts.at(-1), o = st().shifts.find((x) => x.id === id) || { from: last?.from || '08:00', to: last?.to || '16:00', note: '' };
   formSheet(`Смена, ${dm(d)}`, (s) => [form([h('div', { class: 'pairs' }, field('Начало', h('input', { type: 'time', name: 'from', value: o.from })), field('Конец', h('input', { type: 'time', name: 'to', value: o.to }))), field('Заметка (можно пропустить)', text('note', o.note, { maxlength: 100 }))], (f) => {
     if (!f.from || !f.to) return 'Укажи начало и конец.'; s.close(); commit((x) => upsert(x.shifts, { id: id || L.uid(), date: d, from: f.from.slice(0, 5), to: f.to.slice(0, 5), note: f.note.trim() }), 'Смена сохранена');

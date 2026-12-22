@@ -24,16 +24,51 @@ export function levels(m, k) {
 // ---------- поток денег ----------
 export function flow(s, ym) {
   const inn = L.sum(s.incomes.filter((x) => x.date.startsWith(ym))), ex = L.ofMonth(s, ym), kept = L.sum(s.moves.filter((x) => x.date.startsWith(ym)));
-  const out = L.CATS.map(([k, name]) => ({ k, name, v: L.sum(ex.filter((e) => e.cat === k)) })); out.push({ k: 'goals', name: 'На цели', v: kept });
+  const out = s.cats.map(({ id: k, name }) => ({ k, name, v: L.sum(ex.filter((e) => e.cat === k)) })); out.push({ k: 'goals', name: 'На цели', v: Math.max(0, kept) });
   const used = L.sum(out.map((x) => ({ amount: x.v }))), rest = inn - used; if (rest > 0) out.push({ k: 'rest', name: 'Осталось', v: rest });
   return { inn, used, extra: Math.max(0, -rest), total: Math.max(inn, used), out: out.filter((x) => x.v > 0) };
 }
+
+// ---------- месяцы подряд ----------
+// От первого месяца с записями, но не меньше 6 и не больше 12
+export function months(s, last) {
+  const first = [...s.expenses, ...s.incomes].reduce((m, x) => (x.date < m ? x.date : m), last + '-01').slice(0, 7); let n = 6; while (n < 12 && L.addMonths(last, 1 - n) > first) n++;
+  return [...Array(n)].map((_, i) => L.addMonths(last, i - n + 1));
+}
+const byMonth = (a) => { const m = {}; for (const x of a) m[x.date.slice(0, 7)] = (m[x.date.slice(0, 7)] || 0) + x.amount; return m; };
+export function balance(s, ms) { const a = byMonth(s.incomes), b = byMonth(s.expenses); return ms.map((ym) => ({ ym, inn: a[ym] || 0, out: b[ym] || 0 })); }
+export function catMonths(s, k, ms) { const m = byMonth(s.expenses.filter((e) => e.cat === k)); return ms.map((ym) => m[ym] || 0); }
+// «Обычно» это среднее за три прошлых месяца, в которых вообще были траты
+export function usual(s, k, ym) { const any = byMonth(s.expenses), ms = [1, 2, 3].map((n) => L.addMonths(ym, -n)).filter((x) => any[x]); return ms.length ? L.sum(catMonths(s, k, ms).map((amount) => ({ amount }))) / ms.length : null; }
+
+// ---------- поиск ----------
+const norm = (t) => ' ' + t.toLowerCase().replace(/ё/g, 'е').replace(/(\d)\.(?=\d)/g, '$1,');
+const cash = (a) => (Math.abs(a) / 100).toFixed(2).replace('.', ',');
+export function search(s, q, typeName = (k) => k) {
+  const w = norm(q).split(/\s+/).filter(Boolean); if (!w.length) return [];
+  const hit = (t) => { const x = norm(t); return w.every((y) => x.includes(/^\d/.test(y) ? ' ' + y : y)); };
+  const out = [], add = (k, name, a) => { const items = a.filter((x) => hit(x.hay)).sort((x, y) => (y.date || '').localeCompare(x.date || '')); if (items.length) out.push({ k, name, items }); };
+  add('tasks', 'Дела', s.tasks.map((t) => ({ id: t.id, title: t.text, date: t.done || t.day, done: !!t.done, hay: t.text })));
+  add('ideas', 'Идеи', s.ideas.map((x) => ({ id: x.id, title: x.text, date: x.at, hay: x.text })));
+  add('expenses', 'Расходы', s.expenses.map((e) => ({ id: e.id, title: e.note || L.catName(s, e.cat), date: e.date, sum: e.amount, extra: L.catName(s, e.cat), hay: `${e.note} ${L.catName(s, e.cat)} ${cash(e.amount)}` })));
+  add('incomes', 'Доходы', s.incomes.map((e) => ({ id: e.id, title: e.note || 'Доход', date: e.date, sum: e.amount, hay: `${e.note} доход ${cash(e.amount)}` })));
+  add('payments', 'Платежи', s.payments.map((e) => ({ id: e.id, title: e.name, date: e.date, sum: e.amount, hay: `${e.name} платеж ${cash(e.amount)}` })));
+  add('debts', 'Долги', s.debts.map((e) => ({ id: e.id, title: e.who, sum: e.amount, extra: e.mine ? 'Мой долг' : 'Должны мне', hay: `${e.who} долг ${cash(e.amount)}` })));
+  add('goals', 'Цели и шаги', s.goals.flatMap((g) => [{ id: g.id, title: g.name, date: g.due, hay: g.name }, ...g.steps.map((x) => ({ id: g.id, step: x.id, title: x.text, extra: `Цель «${g.name}»`, date: x.done, done: !!x.done, hay: x.text }))]));
+  add('diary', 'Дневник', Object.entries(s.diary).filter(([, o]) => o.text).map(([d, o]) => ({ id: d, title: snip(o.text, w[0]), date: d, hay: o.text })));
+  add('workouts', 'Тренировки', s.workouts.map((x) => { const ex = [...new Set((x.sets || []).map((y) => y.ex))].join(', '); return { id: x.id, title: typeName(x.type), date: x.date, extra: [ex, x.note].filter(Boolean).join('. '), hay: `${typeName(x.type)} ${ex} ${x.note || ''}` }; }));
+  add('subjects', 'Учёба', s.subjects.map((x) => ({ id: x.id, title: x.name, date: x.exam, hay: `${x.name} ${x.level}` })));
+  add('shifts', 'Смены', s.shifts.filter((x) => x.note).map((x) => ({ id: x.id, title: x.note, date: x.date, extra: `${x.from}–${x.to}`, hay: x.note })));
+  return out;
+}
+// Кусочек длинной записи вокруг найденного слова
+function snip(t, w) { const flat = t.replace(/\s+/g, ' '), i = Math.max(0, norm(flat).indexOf(w) - 1), a = i < 50 ? 0 : flat.indexOf(' ', i - 40) + 1; return (a ? '…' : '') + flat.slice(a, a + 140) + (a + 140 < flat.length ? '…' : ''); }
 
 // ---------- неделя и месяц ----------
 export function summary(s, from, to) {
   const done = between(s.tasks, from, to, 'done'), ex = between(s.expenses, from, to), w = between(s.workouts, from, to), hd = Object.keys(s.health).filter((d) => d >= from && d <= to), v = (k) => hd.map((d) => s.health[d][k]).filter(Boolean);
   const per = {}; for (const t of done) per[t.done] = (per[t.done] || 0) + 1; const best = Object.entries(per).sort((a, b) => b[1] - a[1])[0];
-  const cats = L.CATS.map(([k, name]) => ({ k, name, v: L.sum(ex.filter((e) => e.cat === k)) })).sort((a, b) => b.v - a.v), mood = v('mood'), top = hd.filter((d) => s.health[d].mood).sort((a, b) => s.health[b].mood - s.health[a].mood)[0];
+  const cats = s.cats.map(({ id: k, name }) => ({ k, name, v: L.sum(ex.filter((e) => e.cat === k)) })).sort((a, b) => b.v - a.v), mood = v('mood'), top = hd.filter((d) => s.health[d].mood).sort((a, b) => s.health[b].mood - s.health[a].mood)[0];
   const notes = Object.keys(s.diary).filter((d) => d >= from && d <= to).sort();
   return {
     from, to, tasks: done.length, best: best ? { day: best[0], n: best[1] } : null, spent: L.sum(ex), cat: cats[0].v ? cats[0] : null, income: L.sum(between(s.incomes, from, to)), saved: L.sum(between(s.moves, from, to)),

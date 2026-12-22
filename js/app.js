@@ -2,7 +2,7 @@
 import * as L from './logic.js';
 import * as S from './store.js';
 import { h, icon, calm } from './dom.js';
-import { app, st, $, flat, keepFocus, commit, toast, undo, redraw, openSheet, formSheet, form, field, decimal, primary, quiet, number, one, euro, plural, nTasks, rel, dm, wdFull } from './ui.js';
+import { app, st, $, flat, keepFocus, commit, toast, undo, redraw, openSheet, formSheet, form, field, decimal, primary, quiet, number, one, euro, plural, nTasks, rel, dm, wdFull, pick } from './ui.js';
 import * as home from './home.js';
 import * as tasks from './tasks.js';
 import * as money from './money.js';
@@ -16,43 +16,51 @@ const V = { home, tasks, money, health, goals, diary, study, charts };
 
 // ---------- быстрая запись ----------
 export function capture(kind = null) {
-  formSheet(kind === 'expense' ? 'Новые расходы' : 'Быстрая запись', (s) => {
-    const day = app.day, err = h('p', { class: 'err', role: 'alert' });
-    const area = h('textarea', { rows: 4, 'data-focus': true, 'aria-label': 'Текст записи', maxlength: 5000, placeholder: kind === 'expense' ? 'Кофе 3,50\nПродукты 42' : 'Скажи или напиши, что в голове' });
+  const only = kind === 'expense';
+  formSheet(only ? 'Новые расходы' : 'Быстрая запись', (s) => {
+    const now = app.day, err = h('p', { class: 'err', role: 'alert' }), note0 = h('p', { class: 'hint' }), other = h('div'); let day = now;
+    const area = h('textarea', { rows: 3, 'data-focus': true, 'aria-label': 'Текст записи', maxlength: 5000, placeholder: only ? 'Кофе 3,50\nПродукты 42' : 'Скажи или напиши, что в голове' });
     const need = () => { const x = L.lines(area.value); if (!x.length) { err.textContent = 'Сначала напиши или продиктуй что-нибудь.'; area.focus(); } return x; };
+    const cat = only && pick('Категория', [[null, 'Сама'], ...money.catPairs()], null);
     const task = () => {
-      const x = need(); if (!x.length) return;
-      const items = x.map((t) => ({ id: L.uid(), text: L.cap(t).slice(0, 500), day, done: null }));
-      s.close();
-      commit((d) => d.tasks.push(...items), items.length > 1 ? `${nTasks(items.length)} на сегодня` : 'Дело на сегодня', items.length > 1 ? null : 'Другой день', items.length > 1 ? null : () => tasks.edit(items[0].id));
+      const x = need(); if (!x.length) return; const items = x.map((t) => ({ id: L.uid(), text: L.cap(t).slice(0, 500), day, done: null })), one1 = items.length === 1;
+      s.close(); commit((d) => d.tasks.push(...items), `${one1 ? 'Дело' : nTasks(items.length)}: ${rel(day)}`, one1 ? 'Изменить' : null, one1 ? () => tasks.edit(items[0].id) : null);
     };
-    const idea = () => { if (!need().length) return; s.close(); commit((d) => d.ideas.unshift({ id: L.uid(), text: L.cap(area.value.trim()), at: day }), 'Идея сохранена'); };
-    const note = () => { if (!need().length) return; s.close(); commit((d) => { const o = (d.diary[day] ||= {}); o.text = ((o.text ? o.text + '\n\n' : '') + L.cap(area.value.trim())).slice(0, 20000); }, 'Записано в дневник'); };
+    const idea = () => { if (!need().length) return; s.close(); commit((d) => d.ideas.unshift({ id: L.uid(), text: L.cap(area.value.trim()), at: now }), 'Идея сохранена'); };
+    const diaryNote = () => { if (!need().length) return; s.close(); commit((d) => { const o = (d.diary[day] ||= {}); o.text = ((o.text ? o.text + '\n\n' : '') + L.cap(area.value.trim())).slice(0, 20000); }, `Записано в дневник: ${rel(day)}`); };
     const expense = () => {
       const x = need(); if (!x.length) return;
       const good = [], bad = [];
-      for (const t of x) { const p = L.parseExpense(t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
+      for (const t of x) { const p = L.expense(st(), t); p ? good.push({ id: L.uid(), date: day, ...p, ...(cat?.value && { cat: cat.value }) }) : bad.push(t); }
       if (good.length) {
         const single = good.length === 1 && !bad.length;
-        commit((d) => d.expenses.push(...good), single ? `${euro(good[0].amount)}, ${money.catName(good[0].cat).toLowerCase()}` : `Расходы: ${good.length} на ${euro(L.sum(good))}`, single ? 'Изменить' : null, single ? () => money.editExpense(good[0].id) : null);
+        commit((d) => d.expenses.push(...good), (single ? `${euro(good[0].amount)}, ${money.catName(good[0].cat).toLowerCase()}` : `Расходы: ${good.length} на ${euro(L.sum(good))}`) + (day === now ? '' : `, ${rel(day)}`), single ? 'Изменить' : null, single ? () => money.editExpense(good[0].id) : null);
       }
       if (bad.length) { area.value = bad.join('\n'); err.textContent = 'Не вижу суммы. Допиши её цифрами, например «Кофе 3,50».'; area.focus(); } else s.close();
     };
-    return [area, h('p', { class: 'hint' }, 'Чтобы продиктовать, нажми микрофон на клавиатуре iPhone. Каждая новая строка это отдельная запись.'), err,
-      kind === 'expense' ? primary('Записать расходы', { onclick: expense })
-        : h('div', { class: 'kinds' }, [['tasks', 'Дело', task], ['money', 'Расход', expense], ['goals', 'Идея', idea], ['diary', 'Дневник', note]].map(([c, t, f]) => h('button', { class: 'kind t-' + c, onclick: f }, h('i'), t)))];
+    const kinds = [['tasks', 'Дело', task], ['money', 'Расход', expense], ['goals', 'Идея', idea], ['diary', 'Дневник', diaryNote]].map(([c, t, f]) => h('button', { type: 'button', class: 'kind t-' + c, onclick: f }, h('i'), t));
+    // Записи без текста: одно касание или сразу нужная форма. Набранный текст при этом не теряем
+    const form0 = (f) => () => { if (area.value.trim()) { err.textContent = 'Сначала сохрани текст: выбери, что это.'; return; } f(); };
+    const quick = [['health', '+0,25 л', () => health.setWater(day, .25)], ['health', '+0,5 л', () => health.setWater(day, .5)], ['health', 'Замер', form0(() => health.editBody(null, day))], ['health', 'Тренировка', form0(() => health.editWorkout(null, day))], ['money', 'Доход', form0(() => money.editIncome(null, day))]].map(([c, t, f]) => h('button', { type: 'button', class: 'chip t-' + c, onclick: f }, h('i'), t));
+    const dates = [[L.addDays(now, -1), 'Вчера'], [now, 'Сегодня'], ...(only ? [] : [[L.addDays(now, 1), 'Завтра']]), ['', 'Дата']];
+    const sync = () => { const past = day < now, next = day > now; kinds[0].disabled = past; for (const b of [kinds[1], kinds[3], ...quick]) b.disabled = next; err.textContent = '';
+      note0.textContent = next ? 'На будущий день можно записать только дело.' : past ? 'За прошлый день можно записать всё, кроме дела.' : only ? 'Каждая новая строка это отдельный расход.' : 'Микрофон есть на клавиатуре. Каждая новая строка это отдельная запись.'; };
+    const when = pick('День', dates, now, (v) => { if (v) { day = v; other.replaceChildren(); } else { const inp = h('input', { type: 'date', 'aria-label': 'Дата записи', value: day, max: only ? now : null, onchange: () => { if (L.isDay(inp.value) && !(only && inp.value > now)) { day = inp.value; sync(); } } }); other.replaceChildren(inp); } sync(); });
+    when.className = 'when'; sync();
+    return [area, when, other, only && field2('Категория', cat), note0, err, only ? primary('Записать расходы', { onclick: expense }) : [h('div', { class: 'kinds' }, kinds), h('section', { class: 'quick' }, h('h3', null, 'Без текста'), h('div', { class: 'chips' }, quick))]];
   });
 }
+const field2 = (t, x) => h('div', { class: 'field' }, h('span', null, t), x);
 
 // ---------- вечерний итог ----------
 export function evening() {
   let draft = '', err = '', note = st().diary[app.day]?.text || ''; const day = app.day;
   openSheet('Вечерний итог', (s) => {
     const ex = st().expenses.filter((e) => e.date === day), left = L.tasksOn(st(), day).filter((t) => !t.done);
-    const add = () => { const bad = [], good = []; for (const t of L.lines(draft)) { const p = L.parseExpense(t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
+    const add = () => { const bad = [], good = []; for (const t of L.lines(draft)) { const p = L.expense(st(), t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
       draft = bad.join('\n'); err = bad.length ? 'Не вижу суммы. Допиши её цифрами.' : good.length ? '' : 'Напиши хотя бы один расход с суммой.'; good.length ? commit((d) => d.expenses.push(...good)) : s.draw(); };
     return [h('section', { class: 't-money' }, h('div', { class: 'row' }, h('h3', null, 'Расходы за день'), h('b', null, euro(L.sum(ex)))),
-      ex.length > 0 && h('ul', null, ex.map(money.expRow)),
+      ex.length > 0 && h('ul', null, ex.map((e) => money.expRow(e, false))),
       h('div', { class: 'inline' }, h('textarea', { rows: 2, value: draft, 'data-k': 'ev', 'aria-label': 'Расходы за день', placeholder: 'Продукты 24\nТакси 9,50', oninput: (e) => { draft = e.target.value; } }), h('button', { class: 'round solid', 'aria-label': 'Добавить расходы', onclick: add }, icon('plus'))), h('p', { class: 'err', role: 'alert' }, err)),
     st().habits.length > 0 && h('section', { class: 't-health' }, h('h3', null, 'Привычки'), h('ul', null, st().habits.map((x) => health.habitRow(x, day)))),
     h('section', { class: 't-health' }, health.moodScale(day), health.energyScale(day)),
