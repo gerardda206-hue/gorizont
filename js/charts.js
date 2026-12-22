@@ -1,5 +1,5 @@
 import { h, calm } from './dom.js';
-import { euro } from './logic.js';
+import { euro, toDate } from './logic.js';
 const W = 340;
 
 // Общий слой касания: палец, мышь или стрелки выбирают день, подпись сверху показывает точное значение
@@ -37,7 +37,7 @@ export function monthChart({ cum, dim, limit, name, enter }) {
 }
 
 // Столбики или точки за 14 дней
-export function daysChart({ title, days, values, max, text, summary, kind = 'bars', ticks = [], enter }) {
+export function daysChart({ title, days, values, max, text, summary, kind = 'bars', ticks = [], enter, tint }) {
   const bars = kind.startsWith('bars'), H = 94, bot = H - 22, top = 10, step = (W - 8) / days.length, bw = Math.min(14, step - 6);
   const x = (i) => 4 + step * (i + .5), y = (v) => bot - (v / Math.max(max, ...values.map((v) => v || 0))) * (bot - top);
   const readout = h('span', { class: 'readout' }, summary);
@@ -50,9 +50,20 @@ export function daysChart({ title, days, values, max, text, summary, kind = 'bar
     return v ? h('circle', { class: 'dot', r: 5, cx: x(i), cy: y(v) }) : h('line', { class: 'none', x1: x(i) - 3, x2: x(i) + 3, y1: bot, y2: bot });
   });
   const seg = bars ? '' : values.map((v, i) => (v ? `${values[i - 1] ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}` : '')).join('');
-  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}, 14 дней. ${days.map((_, i) => text(i)).join('; ')}` },
+  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}. ${days.map((_, i) => text(i)).join('; ')}` },
     h('line', { class: 'axis', x1: 4, x2: W - 4, y1: bot, y2: bot }), seg && h('path', { class: 'line', d: seg, pathLength: 1 }), marks,
     ticks.map((t, i) => t && h('text', { x: x(i), y: H - 5, 'text-anchor': ticks.length > 6 ? (i ? 'end' : 'start') : 'middle', dx: ticks.length > 6 ? (i ? step / 2 : 4 - x(0)) : 0 }, t)));
   scrub(svg, days.length, x, readout, text, (i) => marks.forEach((m, k) => m.classList.toggle('dim', i >= 0 && k !== i)));
-  return h('div', { class: 'mini ' + kind }, h('div', { class: 'row' }, h('h3', null, title), readout), svg);
+  return h('div', { class: 'mini ' + kind + (tint ? ' t-' + tint : '') }, h('div', { class: 'row' }, h('h3', null, title), readout), svg);
+}
+
+// Линия по датам с пропусками: вес и замеры
+export function lineChart({ title, pts, unit, enter }) {
+  const H = 130, top = 16, bot = H - 24, t0 = +toDate(pts[0].d), t1 = +toDate(pts.at(-1).d), vs = pts.map((p) => p.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = Math.max(.5, (hi - lo) * .15), one = (v) => v.toLocaleString('ru-RU', { maximumFractionDigits: 1 }), dm = (d) => toDate(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
+  const x = (i) => 8 + (t1 === t0 ? .5 : (toDate(pts[i].d) - t0) / (t1 - t0)) * (W - 48), y = (v) => bot - (v - lo + pad) / (hi - lo + 2 * pad) * (bot - top), d = 'M' + pts.map((p, i) => `${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join('L');
+  const readout = h('p', { class: 'readout' }, `От ${one(lo)} до ${one(hi)} ${unit}`), dot = h('circle', { class: 'dot', r: 5, cx: x(pts.length - 1), cy: y(vs.at(-1)) });
+  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}: ${pts.map((p) => `${dm(p.d)} ${one(p.v)}`).join('; ')}` }, h('line', { class: 'axis', x1: 8, x2: W - 8, y1: bot, y2: bot }), lo !== hi && [lo, hi].map((v) => h('text', { x: W - 8, y: y(v) + 4, 'text-anchor': 'end' }, one(v))),
+    h('path', { class: 'area', d: `${d}L${x(pts.length - 1)} ${bot}L${x(0)} ${bot}Z` }), h('path', { class: 'line', d, pathLength: 1 }), dot, h('text', { x: 8, y: H - 5 }, dm(pts[0].d)), h('text', { x: W - 40, y: H - 5, 'text-anchor': 'end' }, dm(pts.at(-1).d)));
+  scrub(svg, pts.length, x, readout, (i) => `${dm(pts[i].d)}: ${one(pts[i].v)} ${unit}`, (i) => { const k = i < 0 ? pts.length - 1 : i; dot.setAttribute('cx', x(k)); dot.setAttribute('cy', y(vs[k])); });
+  return h('div', null, readout, svg);
 }

@@ -65,42 +65,107 @@ export const plural = (n, one, few, many) => {
 
 // ---------- состояние ----------
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+export const WATER = 2.5;
+export const TYPES = [['gym', 'Зал'], ['run', 'Бег'], ['walk', 'Ходьба'], ['home', 'Дома'], ['other', 'Другое']];
 export const empty = () => ({
-  v: 1, tasks: [], ideas: [], expenses: [], limit: null, goal: null, debts: [], payments: [],
-  habits: [], health: {}, evenings: [], lastBackup: null, started: null,
+  v: 2, tasks: [], ideas: [], expenses: [], incomes: [], salary: null, limit: null, goals: [], moves: [], debts: [], payments: [],
+  habits: [], health: {}, waterNorm: WATER, workouts: [], types: [], body: [], shots: [], diary: {}, subjects: [], study: [], shifts: [],
+  evenings: [], badges: {}, seen: {}, lastBackup: null, started: null,
 });
 
+const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 const str = (x, max = 500) => (typeof x === 'string' ? x.slice(0, max) : '');
 const int = (x, lo, hi) => (Number.isInteger(x) && x >= lo && x <= hi ? x : null);
+const num = (x, lo, hi) => (typeof x === 'number' && x >= lo && x <= hi ? Math.round(x * 100) / 100 : null);
 const list = (x, f) => (Array.isArray(x) ? x.map((o) => (o && typeof o === 'object' ? f(o) : null)).filter(Boolean) : []);
 const day = (x) => (isDay(x) ? x : null);
+const time = (x) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(x) ? x : null);
 const id = (o) => str(o.id, 40) || uid();
+const ref = (x) => str(x, 40) || null;
 const CENTS = 1e10;
+const slim = (o) => { for (const k in o) if (o[k] === null || o[k] === undefined) delete o[k]; return o; };
+const byDay = (x, f) => { const out = {}; for (const [k, o] of Object.entries(obj(x))) { if (!isDay(k)) continue; const r = slim(f(obj(o))); if (Object.keys(r).length) out[k] = r; } return out; };
+
+// Первая версия: стаканы, одна цель, минуты движения. Ничего не теряем, только перекладываем.
+function fromV1(raw) {
+  const r = { ...raw, v: 2, goals: [], workouts: [], health: {} };
+  if (raw.goal && typeof raw.goal === 'object') r.goals = [{ ...raw.goal, id: 'goal-1', created: raw.started }];
+  for (const [k, o] of Object.entries(obj(raw.health))) {
+    const n = { ...obj(o) }, glasses = int(n.water, 0, 30), min = int(n.sport, 1, 1440);
+    delete n.water; delete n.sport;
+    if (glasses) n.water = glasses * .25;
+    if (min) r.workouts.push({ id: 'v1-' + k, date: k, type: 'other', min });
+    r.health[k] = n;
+  }
+  return r;
+}
 // Приводит любые данные (в том числе из файла копии) к известной форме; лишнее и битое отбрасывает.
 export function normalize(raw) {
-  if (!raw || typeof raw !== 'object' || raw.v !== 1 || !Array.isArray(raw.tasks)) return null;
+  if (!raw || typeof raw !== 'object' || (raw.v !== 1 && raw.v !== 2) || !Array.isArray(raw.tasks)) return null;
+  if (raw.v === 1) raw = fromV1(raw);
   const s = empty();
-  s.tasks = list(raw.tasks, (o) => str(o.text) && { id: id(o), text: str(o.text), day: day(o.day), done: day(o.done) });
+  s.tasks = list(raw.tasks, (o) => str(o.text) && { id: id(o), text: str(o.text), day: day(o.day), done: day(o.done), ...(ref(o.step) && { step: ref(o.step) }) });
   s.ideas = list(raw.ideas, (o) => str(o.text, 5000) && { id: id(o), text: str(o.text, 5000), at: day(o.at) });
   s.expenses = list(raw.expenses, (o) => int(o.amount, 1, CENTS) && day(o.date) && {
     id: id(o), amount: o.amount, date: o.date, note: str(o.note), cat: CATS.some(([k]) => k === o.cat) ? o.cat : 'fun' });
+  s.incomes = list(raw.incomes, (o) => int(o.amount, 1, CENTS) && day(o.date) && { id: id(o), amount: o.amount, date: o.date, note: str(o.note), salary: !!o.salary });
+  const w = obj(raw.salary);
+  if (int(w.amount, 1, CENTS) && day(w.next)) s.salary = { amount: w.amount, next: w.next, anchor: int(w.anchor, 1, 31) ?? +w.next.slice(8) };
   s.limit = int(raw.limit, 1, CENTS);
-  const g = raw.goal;
-  if (g && str(g.name) && int(g.target, 1, CENTS)) s.goal = { name: str(g.name), target: g.target, saved: int(g.saved, 0, CENTS) ?? 0, due: day(g.due) };
+  s.goals = list(raw.goals, (o) => str(o.name) && {
+    id: id(o), name: str(o.name), due: day(o.due), created: day(o.created), done: day(o.done), target: int(o.target, 1, CENTS), saved: int(o.saved, 0, CENTS) ?? 0, cover: ref(o.cover),
+    steps: list(o.steps, (x) => str(x.text) && { id: id(x), text: str(x.text), done: day(x.done) }) });
+  s.moves = list(raw.moves, (o) => ref(o.goal) && int(o.amount, 1, CENTS) && day(o.date) && { id: id(o), goal: ref(o.goal), amount: o.amount, date: o.date });
   s.debts = list(raw.debts, (o) => str(o.who) && int(o.amount, 1, CENTS) && { id: id(o), who: str(o.who), amount: o.amount, mine: !!o.mine });
   s.payments = list(raw.payments, (o) => str(o.name) && int(o.amount, 1, CENTS) && day(o.date) && {
     id: id(o), name: str(o.name), amount: o.amount, date: o.date, anchor: int(o.anchor, 1, 31) ?? +o.date.slice(8), monthly: !!o.monthly });
   s.habits = list(raw.habits, (o) => str(o.name) && { id: id(o), name: str(o.name), days: Array.isArray(o.days) ? o.days.filter(isDay) : [] }).slice(0, MAX_HABITS);
-  for (const [k, o] of Object.entries(raw.health && typeof raw.health === 'object' ? raw.health : {})) {
-    if (!isDay(k) || !o || typeof o !== 'object') continue;
-    const r = { sport: int(o.sport, 0, 1440), water: int(o.water, 0, 30), food: int(o.food, 1, 3), mood: int(o.mood, 1, 5), energy: int(o.energy, 1, 5) };
-    for (const f in r) if (r[f] === null) delete r[f];
-    if (Object.keys(r).length) s.health[k] = r;
-  }
+  s.health = byDay(raw.health, (o) => ({ water: num(o.water, .01, 15), food: int(o.food, 1, 3), mood: int(o.mood, 1, 5), energy: int(o.energy, 1, 5) }));
+  s.waterNorm = num(raw.waterNorm, .5, 10) ?? WATER;
+  s.types = list(raw.types, (o) => str(o.name, 40) && { id: id(o), name: str(o.name, 40) });
+  s.workouts = list(raw.workouts, (o) => day(o.date) && slim({ id: id(o), date: o.date, type: ref(o.type) || 'other', min: int(o.min, 1, 1440), km: num(o.km, .01, 1000), note: str(o.note) || null,
+    sets: Array.isArray(o.sets) && o.sets.length ? list(o.sets, (x) => str(x.ex, 80) && int(x.reps, 1, 1000) && { ex: str(x.ex, 80), kg: num(x.kg, 0, 1000) ?? 0, reps: x.reps, n: int(x.n, 1, 50) ?? 1 }) : null }));
+  s.body = list(raw.body, (o) => { const r = slim({ date: day(o.date), kg: num(o.kg, 20, 400), waist: num(o.waist, 30, 300), chest: num(o.chest, 30, 300) }); return r.date && Object.keys(r).length > 1 && r; });
+  s.shots = list(raw.shots, (o) => day(o.date) && ref(o.photo) && { id: id(o), date: o.date, photo: ref(o.photo) });
+  s.diary = byDay(raw.diary, (o) => ({ text: str(o.text, 20000) || null, photo: ref(o.photo) }));
+  s.subjects = list(raw.subjects, (o) => str(o.name, 80) && { id: id(o), name: str(o.name, 80), level: str(o.level, 60), exam: day(o.exam) });
+  s.study = list(raw.study, (o) => ref(o.subject) && int(o.min, 1, 1440) && day(o.date) && { id: id(o), subject: ref(o.subject), date: o.date, min: o.min });
+  s.shifts = list(raw.shifts, (o) => day(o.date) && time(o.from) && time(o.to) && { id: id(o), date: o.date, from: o.from, to: o.to, note: str(o.note, 100) });
   s.evenings = Array.isArray(raw.evenings) ? raw.evenings.filter(isDay) : [];
+  for (const [k, d] of Object.entries(obj(raw.badges))) if (isDay(d) && k.length < 30) s.badges[k] = d;
+  s.seen = slim({ week: day(obj(raw.seen).week), month: day(obj(raw.seen).month) });
   s.lastBackup = day(raw.lastBackup);
   s.started = day(raw.started);
   return s;
+}
+export const photoIds = (s) => [...s.goals.map((g) => g.cover), ...s.shots.map((x) => x.photo), ...Object.values(s.diary).map((x) => x.photo)].filter(Boolean);
+
+// ---------- жизнь планет ----------
+// Активность сферы по дням, от 0 до 1. Доля нужна, чтобы одна мелочь не равнялась полному дню.
+export const SPHERES = ['tasks', 'money', 'health', 'goals', 'diary', 'study'];
+export function activity(s, k) {
+  const m = {}, add = (d, v) => { if (d) m[d] = Math.min(1, (m[d] || 0) + v); };
+  if (k === 'tasks') for (const t of s.tasks) add(t.done, m[t.done] ? .2 : .6);
+  if (k === 'money') { for (const x of [...s.expenses, ...s.incomes, ...s.moves]) add(x.date, 1); for (const d of s.evenings) add(d, 1); }
+  if (k === 'health') {
+    for (const d in s.health) { const o = s.health[d]; add(d, (o.water ? (o.water >= s.waterNorm ? .4 : .2) : 0) + (o.mood ? .2 : 0) + (o.energy ? .2 : 0) + (o.food ? .2 : 0)); }
+    for (const x of s.workouts) add(x.date, .5);
+    for (const x of s.body) add(x.date, .3);
+    for (const x of s.shots) add(x.date, .3);
+    for (const x of s.habits) for (const d of x.days) add(d, .2);
+  }
+  if (k === 'goals') { for (const g of s.goals) { add(g.created, .8); for (const x of g.steps) add(x.done, 1); } for (const x of s.moves) add(x.date, .8); }
+  if (k === 'diary') for (const d in s.diary) add(d, (s.diary[d].text ? .7 : 0) + (s.diary[d].photo ? .5 : 0));
+  if (k === 'study') { for (const x of s.study) add(x.date, x.min / 30); for (const x of s.shifts) add(x.date, .6); }
+  return m;
+}
+// Сколько активных дней из всех достаточно для полного расцвета: дела каждый будний день, цели раз в четыре дня
+const FREQ = { tasks: .7, money: .7, health: .7, goals: .25, diary: .5, study: .45 };
+// Последние 30 дней, вес дня падает с 1 до 0,2. Сегодня без записей не считается пропуском. Степень 0,7 даёт первым дням заметный отклик.
+export function life(s, k, today, act = activity(s, k)) {
+  const from = act[today] ? 0 : 1; let got = 0, all = 0;
+  for (let i = 0; i < 30; i++) { const w = 1 - i * .8 / 29; all += w; got += w * (act[addDays(today, -i - from)] || 0); }
+  return Math.round(Math.min(1, got / (all * FREQ[k])) ** .7 * 1000) / 1000;
 }
 
 // ---------- дела ----------
@@ -111,6 +176,17 @@ export function roll(s, today) {
   return n;
 }
 export const stale = (s, today) => s.tasks.filter((t) => !t.done && t.day && t.day < monday(today));
+// Шаг цели и дело из него отмечаются вместе
+const stepOf = (s, sid) => { for (const g of s.goals) for (const x of g.steps) if (x.id === sid) return x; return null; };
+export function setDone(s, tid, done, today) {
+  const t = s.tasks.find((x) => x.id === tid); if (!t) return;
+  t.done = done; if (!done && t.day && t.day < today) t.day = today;
+  const x = t.step && stepOf(s, t.step); if (x) x.done = done;
+}
+export function setStep(s, sid, done, today) {
+  const x = stepOf(s, sid); if (!x) return;
+  x.done = done; const t = s.tasks.find((y) => y.step === sid); if (t) setDone(s, t.id, done, today);
+}
 // Выполненное показываем в тот день, когда сделано
 export const tasksOn = (s, d) => s.tasks.filter((t) => (t.done ? t.done === d : t.day === d)).sort((a, b) => !!a.done - !!b.done);
 
@@ -139,6 +215,58 @@ export function pay(s, pid, today) {
   else s.payments = s.payments.filter((x) => x !== p);
 }
 
+export function getSalary(s, today) {
+  s.incomes.push({ id: uid(), amount: s.salary.amount, date: today, note: 'Зарплата', salary: true });
+  s.salary.next = nextMonth(s.salary.next, s.salary.anchor);
+}
+export function save(s, gid, amount, date) {
+  s.goals.find((g) => g.id === gid).saved += amount;
+  s.moves.push({ id: uid(), goal: gid, amount, date });
+}
+
+// ---------- цели ----------
+export const daysTo = (d, today) => Math.round((toDate(d) - toDate(today)) / 864e5);
+export function goalState(g, today) {
+  const parts = []; if (g.steps.length) parts.push(g.steps.filter((x) => x.done).length / g.steps.length); if (g.target) parts.push(Math.min(1, g.saved / g.target));
+  const share = g.done ? 1 : parts.length ? parts.reduce((a, b) => a + b) / parts.length : 0, left = g.due ? daysTo(g.due, today) : null;
+  let pace = null;
+  if (g.due && g.created && share < 1 && parts.length) {
+    const all = daysTo(g.due, g.created), gone = daysTo(today, g.created);
+    pace = left < 0 ? 'late' : all < 1 || gone < 7 ? 'fresh' : share + .08 >= gone / all ? 'ok' : 'behind';
+  }
+  const months = left > 0 ? Math.max(1, Math.round(left / 30.4)) : 0;
+  return { share, left, pace, perMonth: g.target && months && g.saved < g.target ? Math.ceil((g.target - g.saved) / months / 100) * 100 : null };
+}
+
+// ---------- тренировки ----------
+export const minutes = (s, from, to) => s.workouts.reduce((n, w) => n + (w.date >= from && w.date <= to ? w.min || 0 : 0), 0);
+export const pace = (w) => (w.km && w.min ? w.min / w.km : null);
+export const paceText = (p) => { const t = Math.round(p * 60); return `${Math.floor(t / 60)}:${p2(t % 60)} мин/км`; };
+export function records(s) {
+  const ex = {}, out = {};
+  for (const w of [...s.workouts].sort((a, b) => a.date.localeCompare(b.date))) {
+    for (const x of w.sets || []) { const k = x.ex.toLowerCase(), b = ex[k]; if (!b || x.kg > b.kg || (x.kg === b.kg && x.reps > b.reps)) ex[k] = { name: x.ex, kg: x.kg, reps: x.reps, date: w.date }; }
+    if (w.km) {
+      const r = (out[w.type] ||= {});
+      if (!r.far || w.km > r.far.km) r.far = { km: w.km, date: w.date };
+      const p = pace(w); if (p && w.km >= 1 && (!r.fast || p < r.fast.pace)) r.fast = { pace: p, km: w.km, date: w.date };
+    }
+  }
+  return { lifts: Object.values(ex).sort((a, b) => b.date.localeCompare(a.date)), dist: out };
+}
+// Связи: сравниваем дни «с» и «без». Нужны хотя бы 5 дней с каждой стороны и заметная разница.
+export function links(s, today, days = 90) {
+  const from = addDays(today, -days), sport = new Set(s.workouts.map((w) => w.date)), out = [];
+  const ds = Object.keys(s.health).filter((d) => d >= from && d <= today);
+  for (const [by, has, known] of [['sport', (d) => sport.has(d), () => true], ['water', (d) => s.health[d].water >= s.waterNorm, (d) => s.health[d].water]]) for (const key of ['mood', 'energy']) {
+    const a = [], b = []; for (const d of ds) { const v = s.health[d][key]; if (v && known(d)) (has(d) ? a : b).push(v); }
+    if (a.length < 5 || b.length < 5) continue;
+    const avg = (x) => x.reduce((p, c) => p + c, 0) / x.length, w = avg(a), o = avg(b);
+    if (Math.abs(w - o) >= .3) out.push({ by, key, with: w, without: o, n: a.length + b.length });
+  }
+  return out;
+}
+
 // ---------- копия ----------
-export const hasData = (s) => !!(s.tasks.length || s.ideas.length || s.expenses.length || s.debts.length || s.payments.length || s.habits.length || s.goal || Object.keys(s.health).length);
+export const hasData = (s) => ['tasks', 'ideas', 'expenses', 'incomes', 'debts', 'payments', 'habits', 'goals', 'workouts', 'body', 'shots', 'subjects', 'shifts'].some((k) => s[k].length) || !!(Object.keys(s.health).length || Object.keys(s.diary).length);
 export const backupDue = (s, today) => hasData(s) && addDays(s.lastBackup || s.started || today, 7) <= today;

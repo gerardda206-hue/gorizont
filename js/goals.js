@@ -1,0 +1,48 @@
+import * as L from './logic.js';
+import { h, icon, bar } from './dom.js';
+import { app, st, commit, formSheet, form, field, text, money, date, primary, quiet, add, card, upsert, euro, cap, dm, rel, nDays, photo, takePhoto, viewPhoto, toast } from './ui.js';
+const T = { tint: 'goals' }, find = (s, id) => s.goals.find((g) => g.id === id);
+export const reset = () => {};
+
+export function editGoal(id, saving) {
+  const g = find(st(), id) || { steps: [], saved: 0 };
+  formSheet(id ? 'Цель' : saving ? 'На что копишь' : 'Новая цель или мечта', (s) => [form([field(saving ? 'Название' : 'О чём мечтаешь', text('name', g.name, { 'data-focus': !id })), field('К какой дате (можно пропустить)', date('due', g.due)),
+    h('div', { class: 'pairs' }, field(saving ? 'Сколько нужно, €' : 'Нужны деньги, €', money('target', g.target)), field('Уже есть, €', money('saved', g.saved))),
+    !id && !saving && field('Первые шаги, каждый с новой строки', h('textarea', { name: 'steps', rows: 3, maxlength: 3000, placeholder: 'Узнать цены\nВыбрать даты' }))], (f) => {
+    const zero = (x) => !x.trim() || x.trim() === '0', target = zero(f.target) ? null : L.parseAmount(f.target), saved = zero(f.saved) ? 0 : L.parseAmount(f.saved);
+    if (!f.name.trim()) return 'Напиши название.'; if (!zero(f.target) && !target || saving && !target) return 'Введи нужную сумму.'; if (saved === null) return 'Проверь, сколько уже есть.';
+    const steps = [...g.steps, ...L.lines(f.steps || '').map((x) => ({ id: L.uid(), text: cap(x).slice(0, 500), done: null }))];
+    s.close(); commit((d) => upsert(d.goals, { id: id || L.uid(), name: cap(f.name.trim()), due: L.isDay(f.due) ? f.due : null, created: g.created || app.day, done: g.done || null, target, saved, cover: g.cover || null, steps }), 'Цель сохранена');
+  }), id && [h('div', { class: 'two' }, quiet(g.cover ? 'Сменить обложку' : 'Добавить обложку', () => cover(id)), quiet(g.done ? 'Вернуть в путь' : 'Цель достигнута', () => { s.close(); commit((d) => { find(d, id).done = g.done ? null : app.day; }, g.done ? 'Цель снова в пути' : 'Поздравляю, цель достигнута!'); })),
+    quiet('Удалить цель', () => { s.close(); commit((d) => { d.goals = d.goals.filter((x) => x.id !== id); }, 'Цель удалена'); }, 'danger')]], T);
+}
+const cover = (id) => takePhoto((p) => commit((d) => { const g = find(d, id); if (g) g.cover = p; }, 'Обложка сохранена'));
+export const saveTo = (id) => formSheet('Отложить на цель', (s) => form([field('Сумма, €', money('a', 0, { 'data-focus': true }))], (f) => { const a = L.parseAmount(f.a); if (!a) return 'Введи сумму больше нуля.'; s.close(); commit((d) => L.save(d, id, a, app.day), `Отложено ${euro(a)}`); }, 'Отложить'), T);
+export function paceLine(g) {
+  if (g.target && g.saved >= g.target) return 'Вся сумма собрана!';
+  const x = L.goalState(g, app.day); return !g.due ? '' : x.left < 0 ? `Срок был ${dm(g.due)}.` : x.perMonth ? `Чтобы успеть к ${dm(g.due)}, откладывай ${euro(x.perMonth)} в месяц.` : '';
+}
+const PACE = { ok: 'Идёт по плану', behind: 'Пока медленнее плана', late: 'Срок прошёл, его можно сдвинуть', fresh: 'Только начало' };
+
+const addSteps = (g) => formSheet('Новые шаги', (s) => form([field('Каждый шаг с новой строки', h('textarea', { name: 'x', rows: 4, maxlength: 3000, 'data-focus': true }))], (f) => { const x = L.lines(f.x); if (!x.length) return 'Напиши или продиктуй хотя бы один шаг.'; s.close(); commit((d) => find(d, g.id).steps.push(...x.map((t) => ({ id: L.uid(), text: cap(t).slice(0, 500), done: null }))), 'Шаги добавлены'); }), T);
+const editStep = (g, x) => formSheet('Шаг', (s) => [form([field('Что сделать', h('textarea', { name: 'x', rows: 2, maxlength: 500, value: x.text }))], (f) => { const t = f.x.trim(); if (!t) return 'Шаг не может быть пустым.'; s.close(); commit((d) => { find(d, g.id).steps.find((y) => y.id === x.id).text = t; const k = d.tasks.find((y) => y.step === x.id); if (k) k.text = t; }, 'Шаг сохранён'); }),
+  quiet('Удалить шаг', () => { s.close(); commit((d) => { const y = find(d, g.id); y.steps = y.steps.filter((z) => z.id !== x.id); }, 'Шаг удалён'); }, 'danger')], T);
+function stepRow(g, x) {
+  const t = st().tasks.find((y) => y.step === x.id);
+  return h('li', { class: 'task' + (x.done ? ' done' : '') + (app.flash === x.id ? ' just' : '') }, h('button', { class: 'tick', role: 'checkbox', 'aria-checked': String(!!x.done), 'aria-label': x.text, 'data-k': 's' + x.id, onclick: () => { app.flash = x.id; commit((d) => L.setStep(d, x.id, x.done ? null : app.day, app.day)); } }, icon('check')),
+    h('button', { class: 'text', onclick: () => editStep(g, x) }, x.text, t && !x.done && h('small', null, t.day ? `В делах: ${rel(t.day)}` : 'В делах, «Потом»')),
+    !x.done && !t && h('button', { class: 'chip', 'aria-label': `В дела этой недели: ${x.text}`, onclick: () => commit((d) => d.tasks.push({ id: L.uid(), text: x.text, day: app.day, done: null, step: x.id }), 'Шаг добавлен в дела на сегодня') }, 'В дела'));
+}
+function goalCard(g) {
+  const x = L.goalState(g, app.day), pct = Math.floor(x.share * 100), next = g.steps.filter((y) => !y.done), done = g.steps.filter((y) => y.done);
+  return h('section', { class: 'glass card goalcard' + (g.cover ? ' has' : '') }, g.cover && h('button', { class: 'cover', 'aria-label': `Обложка: ${g.name}`, onclick: () => viewPhoto(g.cover, g.name, (s) => h('div', { class: 'two' }, quiet('Сменить', () => cover(g.id)), quiet('Убрать', () => { s.close(); commit((d) => { find(d, g.id).cover = null; }, 'Обложка убрана'); }, 'danger'))) }, photo(g.cover, '', { full: true })),
+    h('button', { class: 'goal', onclick: () => editGoal(g.id) }, h('span', null, h('b', null, g.name), g.due && h('small', null, x.left > 0 ? `Осталось ${nDays(x.left)}, до ${dm(g.due)}` : x.left === 0 ? 'Срок сегодня' : `Срок был ${dm(g.due)}`)), (g.steps.length > 0 || g.target) && h('b', { class: 'fig' }, pct + '%')),
+    (g.steps.length > 0 || g.target) && bar('g-' + g.id, x.share), x.pace && h('p', { class: 'hint pace ' + x.pace }, PACE[x.pace]),
+    h('ul', null, next.map((y) => stepRow(g, y)), done.slice(-3).map((y) => stepRow(g, y))), done.length > 3 && h('p', { class: 'hint' }, `И ещё пройдено шагов: ${done.length - 3}`), add('Добавить шаги', () => addSteps(g)),
+    g.target && h('div', { class: 'row money-line' }, h('span', null, `${euro(g.saved)} из ${euro(g.target)}`, h('small', null, paceLine(g))), g.saved < g.target && quiet('Отложить', () => saveTo(g.id))));
+}
+export function view() {
+  const all = st().goals, go = all.filter((g) => !g.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9')), ok = all.filter((g) => g.done);
+  return [go.length ? go.map(goalCard) : h('p', { class: 'big-empty' }, 'Запиши мечту, даже если она пока далеко. Разбей её на маленькие шаги и отправляй их в дела по одному.'), primary('Новая цель', { onclick: () => editGoal() }),
+    ok.length > 0 && card('Сбылось', h('ul', null, ok.map((g) => h('li', { class: 'line' }, h('button', { class: 'text', onclick: () => editGoal(g.id) }, g.name, h('small', null, cap(rel(g.done))))))))];
+}
