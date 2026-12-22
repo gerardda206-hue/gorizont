@@ -6,9 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Горизонт</title>
 <meta name="robots" content="noindex">
-<meta name="description" content="Дела, деньги и здоровье в одном месте">
-<meta name="theme-color" content="#f2f5f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e141f" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Дела, деньги, здоровье и мечты в одном месте">
+<meta name="theme-color" content="#02040a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,7 +18,18 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app" hidden><main id="view"></main><nav id="tabs" aria-label="Разделы"></nav></div>
+<div id="sky" aria-hidden="true"></div>
+<div id="app" hidden>
+  <header id="stage">
+    <canvas id="orbits" aria-hidden="true"></canvas><canvas id="planets" aria-hidden="true"></canvas>
+    <div class="top"><p id="date"></p><button id="gear" class="round" aria-label="Настройки"></button></div>
+    <div id="spots" role="group" aria-label="Сферы жизни, стрелки вращают систему"></div>
+    <div id="now" aria-live="polite"></div>
+    <div id="hero"></div>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <nav id="tabs" aria-label="Разделы"></nav>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>Для работы приложения нужен JavaScript.</noscript>
 <script type="module" src="js/app.js"></script>

@@ -1,2 +1,2 @@
-{"name":"Горизонт","short_name":"Горизонт","description":"Дела, деньги и здоровье в одном месте","lang":"ru","id":"./","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#18264f","theme_color":"#f2f5f8",
+{"name":"Горизонт","short_name":"Горизонт","description":"Дела, деньги, здоровье и мечты в одном месте","lang":"ru","id":"./","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#02040a","theme_color":"#02040a",
 "icons":[{"src":"icons/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
