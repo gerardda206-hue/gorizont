@@ -82,6 +82,7 @@ export const empty = () => ({
   v: 2, tasks: [], ideas: [], expenses: [], incomes: [], salary: null, limit: null, goals: [], moves: [], debts: [], payments: [],
   cats: baseCats(), kgGoal: null, habits: [], health: {}, waterNorm: WATER, workouts: [], types: [], body: [], shots: [], diary: {}, subjects: [], study: [], shifts: [],
   meals: [], eatPlans: {}, plans: [], metrics: [], stepNorm: STEPS, me: null, pains: [], labs: [],
+  foods: [], rest: 90, live: null,
   evenings: [], badges: {}, seen: {}, lastBackup: null, started: null,
 });
 
@@ -97,6 +98,8 @@ const ref = (x) => str(x, 40) || null;
 const CENTS = 1e10;
 const slim = (o) => { for (const k in o) if (o[k] === null || o[k] === undefined) delete o[k]; return o; };
 const byDay = (x, f) => { const out = {}; for (const [k, o] of Object.entries(obj(x))) { if (!isDay(k)) continue; const r = slim(f(obj(o))); if (Object.keys(r).length) out[k] = r; } return out; };
+
+const days7 = (x) => { const a = Array.isArray(x) ? [...new Set(x)].filter((n) => Number.isInteger(n) && n >= 0 && n < 7).sort() : []; return a.length ? a : null; };
 
 // Первая версия: стаканы, одна цель, минуты движения. Ничего не теряем, только перекладываем.
 function fromV1(raw) {
@@ -116,7 +119,7 @@ export function normalize(raw) {
   if (!raw || typeof raw !== 'object' || (raw.v !== 1 && raw.v !== 2) || !Array.isArray(raw.tasks)) return null;
   if (raw.v === 1) raw = fromV1(raw);
   const s = empty();
-  s.tasks = list(raw.tasks, (o) => str(o.text) && { id: id(o), text: str(o.text), day: day(o.day), done: day(o.done), ...(ref(o.step) && { step: ref(o.step) }) });
+  s.tasks = list(raw.tasks, (o) => str(o.text) && { id: id(o), text: str(o.text), day: day(o.day), done: day(o.done), ...(ref(o.step) && { step: ref(o.step) }), ...(!day(o.done) && !ref(o.step) && days7(o.every) && { every: days7(o.every) }), ...(day(o.done) && ref(o.next) && { next: ref(o.next) }) });
   s.ideas = list(raw.ideas, (o) => str(o.text, 5000) && { id: id(o), text: str(o.text, 5000), at: day(o.at) });
   const cats = list(raw.cats, (o) => ref(o.id) && str(o.name, 40).trim() && { id: ref(o.id), name: str(o.name, 40).trim() }).filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i);
   if (cats.length) { s.cats = cats.slice(0, MAX_CATS); if (!s.cats.some((c) => c.id === 'fun')) s.cats[Math.min(s.cats.length, MAX_CATS - 1)] = baseCats().at(-1); }
@@ -148,6 +151,10 @@ export function normalize(raw) {
   if (aim) s.kgGoal = { kg: aim, start: num(kg.start, 20, 400), date: day(kg.date) };
   s.shots = list(raw.shots, (o) => day(o.date) && ref(o.photo) && { id: id(o), date: o.date, photo: ref(o.photo) });
   s.meals = list(raw.meals, (o) => day(o.date) && int(o.kcal, 1, 20000) && slim({ id: id(o), date: o.date, kcal: o.kcal, p: num(o.p, 0, 2000), f: num(o.f, 0, 2000), c: num(o.c, 0, 2000), note: str(o.note, 200) || null }));
+  s.foods = list(raw.foods, (o) => str(o.name, 80).trim() && num(o.kcal, 0, 900) !== null && slim({ id: id(o), name: str(o.name, 80).trim(), kcal: num(o.kcal, 0, 900), p: num(o.p, 0, 100), f: num(o.f, 0, 100), c: num(o.c, 0, 100), g: num(o.g, 1, 5000) })).slice(0, 300);
+  s.rest = int(raw.rest, 15, 600) ?? 90;
+  const lv = obj(raw.live), set1 = (x) => int(x.reps, 1, 1000) && { kg: num(x.kg, 0, 1000) ?? 0, reps: x.reps };
+  if (int(lv.start, 1, 1e14)) s.live = { start: lv.start, last: int(lv.last, 1, 1e14), until: int(lv.until, 1, 1e14), at: int(lv.at, 0, 100) ?? 0, items: list(lv.items, (o) => str(o.ex, 80) && { ex: str(o.ex, 80), kg: num(o.kg, 0, 1000) ?? 0, reps: int(o.reps, 1, 1000) ?? 10, plan: list(o.plan, set1), sets: list(o.sets, set1) }) };
   for (const [k, o] of Object.entries(obj(raw.eatPlans))) if (isDay(k) && int(obj(o).kcal, 1000, 140000)) s.eatPlans[monday(k)] = slim({ kcal: o.kcal, p: int(o.p, 1, 1000), f: int(o.f, 1, 1000), c: int(o.c, 1, 2000) });
   const me = slim({ height: num(obj(raw.me).height, 100, 250), born: int(obj(raw.me).born, 1900, 2100), sex: ['m', 'f'].includes(obj(raw.me).sex) ? raw.me.sex : null, act: int(obj(raw.me).act, 0, 2) }); if (Object.keys(me).length) s.me = me;
   s.pains = list(raw.pains, (o) => day(o.date) && str(o.what, 60).trim() && slim({ id: id(o), date: o.date, what: str(o.what, 60).trim(), level: int(o.level, 1, 5) ?? 3, note: str(o.note, 1000) || null }));
@@ -204,14 +211,16 @@ export function life(s, k, today, act = activity(s, k)) {
 // Внутри недели невыполненное само переходит на сегодня. То, что осталось с прошлых недель, ждёт решения (stale).
 export function roll(s, today) {
   let n = 0;
-  for (const t of s.tasks) if (!t.done && t.day && t.day < today && monday(t.day) === monday(today)) { t.day = today; n++; }
+  for (const t of s.tasks) if (!t.done && t.day && t.day < today && (t.every || monday(t.day) === monday(today))) { t.day = today; n++; }
   return n;
 }
-export const stale = (s, today) => s.tasks.filter((t) => !t.done && t.day && t.day < monday(today));
+export const stale = (s, today) => s.tasks.filter((t) => !t.done && !t.every && t.day && t.day < monday(today));
 // Шаг цели и дело из него отмечаются вместе
 const stepOf = (s, sid) => { for (const g of s.goals) for (const x of g.steps) if (x.id === sid) return x; return null; };
 export function setDone(s, tid, done, today) {
   const t = s.tasks.find((x) => x.id === tid); if (!t) return;
+  if (done && !t.done && t.every) { const n = { id: uid(), text: t.text, day: nextEvery(t.every, t.day && t.day > today ? t.day : today), done: null, every: t.every }; t.next = n.id; delete t.every; s.tasks.push(n); }
+  if (!done && t.next) { const n = s.tasks.find((x) => x.id === t.next); if (n && !n.done && n.every) { t.every = n.every; s.tasks = s.tasks.filter((x) => x !== n); } delete t.next; }
   t.done = done; if (!done && t.day && t.day < today) t.day = today;
   const x = t.step && stepOf(s, t.step); if (x) x.done = done;
 }
@@ -221,6 +230,23 @@ export function setStep(s, sid, done, today) {
 }
 // Выполненное показываем в тот день, когда сделано
 export const tasksOn = (s, d) => s.tasks.filter((t) => (t.done ? t.done === d : t.day === d)).sort((a, b) => !!a.done - !!b.done);
+
+// ---------- повтор дел ----------
+// every это дни недели, 0 понедельник. Открытое дело всегда одно: следующее появляется, когда отмечено прошлое.
+export const DAILY = [0, 1, 2, 3, 4, 5, 6], WORKDAYS = [0, 1, 2, 3, 4];
+export const weekday = (d) => (toDate(d).getDay() + 6) % 7;
+export function nextEvery(every, after) { for (let i = 1; i < 8; i++) { const d = addDays(after, i); if (every.includes(weekday(d))) return d; } return null; }
+export const firstEvery = (every, from) => nextEvery(every, addDays(from, -1));
+const EACH = ['каждый понедельник', 'каждый вторник', 'каждую среду', 'каждый четверг', 'каждую пятницу', 'каждую субботу', 'каждое воскресенье'], SHORT = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+export const everyText = (e) => (!e?.length ? '' : e.length === 7 ? 'каждый день' : e.join() === '0,1,2,3,4' ? 'по будням' : e.join() === '5,6' ? 'по выходным' : e.length === 1 ? EACH[e[0]] : 'по ' + e.map((x) => SHORT[x]).join(', '));
+// «каждый день пить витамины», «мусор по вторникам и пятницам», «отчёт каждую неделю»
+const DAYW = ['понедельник(?:ам)?', 'вторник(?:ам)?', 'сред(?:у|ам)', 'четверг(?:ам)?', 'пятниц(?:у|ам)', 'суббот(?:у|ам)', 'воскресень(?:е|ям)'], ANY = `(?:${DAYW.join('|')})`;
+export function parseEvery(line, d) {
+  const cut = (re) => { const m = line.match(new RegExp(`(?<!\\p{L})(?:${re})(?!\\p{L})`, 'iu')); return m && [m[0], cap((line.slice(0, m.index) + ' ' + line.slice(m.index + m[0].length)).replace(/\s+/g, ' ').replace(/^[\s,.;:–-]+|[\s,;:–-]+$/g, ''))]; };
+  for (const [re, e] of [['каждый день|ежедневно', () => [...DAILY]], ['по будням|каждый будний день|по будним дням', () => [...WORKDAYS]], ['по выходным|каждые выходные', () => [5, 6]], ['каждую неделю|раз в неделю|еженедельно', () => [weekday(d)]],
+    [`(?:кажд(?:ый|ую|ое)|по) ${ANY}(?:(?:\\s*,\\s*|\\s+)(?:и\\s+)?(?:кажд(?:ый|ую|ое) |по )?${ANY})*`, (t) => DAILY.filter((i) => new RegExp(DAYW[i], 'i').test(t))]]) { const m = cut(re); if (m) return m[1] ? { text: m[1], every: e(m[0]) } : null; }
+  return null;
+}
 
 // ---------- деньги ----------
 export const ofMonth = (s, ym) => s.expenses.filter((e) => e.date.startsWith(ym));
@@ -281,6 +307,27 @@ export const weekSport = (s, mon) => [...Array(7)].map((_, i) => { const d = add
 export function copyPlan(s, from, to) { for (const p of s.plans.filter((x) => x.date >= from && x.date <= addDays(from, 6))) s.plans.push({ id: uid(), date: addDays(to, daysTo(p.date, from)), type: p.type }); }
 // Разные тренировки, свежие сверху: их можно повторить. Тот же набор упражнений считаем одной.
 export function repeats(s, n = 6) { const m = new Map(); for (const w of [...s.workouts].sort((a, b) => b.date.localeCompare(a.date))) { const k = w.type + '|' + (w.sets || []).map((x) => x.ex.toLowerCase()).sort().join(); if (!m.has(k)) m.set(k, w); } return [...m.values()].slice(0, n); }
+// Тренировка сейчас: подходы по одному, прошлые веса подставлены. from: прошлая тренировка или ничего.
+export function startLive(s, from, now) {
+  const items = []; for (const x of from?.sets || []) { let o = items.find((y) => y.ex.toLowerCase() === x.ex.toLowerCase()); if (!o) items.push(o = { ex: x.ex, kg: x.kg, reps: x.reps, plan: [], sets: [] }); for (let i = 0; i < x.n; i++) o.plan.push({ kg: x.kg, reps: x.reps }); }
+  s.live = { start: now, last: null, until: null, at: 0, items };
+}
+export function addLift(s, name) {
+  const v = s.live, i = v.items.findIndex((x) => x.ex.toLowerCase() === name.toLowerCase()); if (i >= 0) { v.at = i; return; }
+  const p = lastLift(s, name), plan = p ? p.sets.flatMap((x) => Array(x.n).fill(0).map(() => ({ kg: x.kg, reps: x.reps }))) : []; v.items.push({ ex: p?.name || name, kg: plan[0]?.kg ?? 0, reps: plan[0]?.reps ?? 10, plan, sets: [] }); v.at = v.items.length - 1;
+}
+export function lastLift(s, name) { const k = name.toLowerCase(), w = [...s.workouts].sort((a, b) => b.date.localeCompare(a.date)).find((x) => x.sets?.some((y) => y.ex.toLowerCase() === k)), sets = w?.sets.filter((y) => y.ex.toLowerCase() === k); return w ? { date: w.date, name: sets[0].ex, sets } : null; }
+// Подход сделан: пишем его, ставим отдых и подсказываем следующий вес, если в прошлый раз он менялся
+export function doSet(s, now) {
+  const v = s.live, o = v.items[v.at]; if (!o) return; o.sets.push({ kg: o.kg, reps: o.reps }); v.last = now; v.until = now + s.rest * 1000;
+  const a = o.plan[o.sets.length - 1], b = o.plan[o.sets.length]; if (a && b && (a.kg !== b.kg || a.reps !== b.reps)) { o.kg = b.kg; o.reps = b.reps; }
+  if (o.plan.length && o.sets.length >= o.plan.length) { const n = v.items.length; for (let i = 1; i < n; i++) { const j = (v.at + i) % n, x = v.items[j]; if (x.sets.length < Math.max(1, x.plan.length)) { v.at = j; break; } } }
+}
+// Одинаковые подходы подряд складываются в одну строку «40 кг, 3×8». Забытая тренировка не растёт дольше 10 минут после последнего подхода.
+export function endLive(s, now) {
+  const v = s.live, sets = []; for (const o of v.items) { let p = null; for (const x of o.sets) { if (p && p.kg === x.kg && p.reps === x.reps) p.n++; else sets.push(p = { ex: o.ex, kg: x.kg, reps: x.reps, n: 1 }); } }
+  s.live = null; if (!sets.length) return null; const end = Math.min(now, (v.last || now) + 6e5), w = { id: uid(), date: iso(new Date(v.start)), type: 'gym', min: Math.max(1, Math.min(1440, Math.round((end - v.start) / 6e4))), sets }; s.workouts.push(w); return w;
+}
 export const minutes = (s, from, to) => s.workouts.reduce((n, w) => n + (w.date >= from && w.date <= to ? w.min || 0 : 0), 0);
 export const pace = (w) => (w.km && w.min ? w.min / w.km : null);
 export const paceText = (p) => { const t = Math.round(p * 60); return `${Math.floor(t / 60)}:${p2(t % 60)} мин/км`; };

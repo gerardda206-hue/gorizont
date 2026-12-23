@@ -12,7 +12,7 @@ import * as diary from './diary.js';
 import * as study from './study.js';
 import * as charts from './graphs.js';
 import * as sport from './sport.js';
-import { parseMeal } from './fuel.js';
+import { meal } from './fuel.js';
 import { flip, ghost, thumbs, reveal } from './motion.js';
 import { lock, setup, whenOpen } from './lock.js';
 const V = { home, tasks, money, health, sport, goals, diary, study, charts };
@@ -26,8 +26,8 @@ export function capture(kind = null) {
     const need = () => { const x = L.lines(area.value); if (!x.length) { err.textContent = 'Сначала напиши или продиктуй что-нибудь.'; area.focus(); } return x; };
     const cat = only && pick('Категория', [[null, 'Сама'], ...money.catPairs()], null);
     const task = () => {
-      const x = need(); if (!x.length) return; const items = x.map((t) => ({ id: L.uid(), text: L.cap(t).slice(0, 500), day, done: null })), one1 = items.length === 1;
-      s.close(); commit((d) => d.tasks.push(...items), `${one1 ? 'Дело' : nTasks(items.length)}: ${rel(day)}`, one1 ? 'Изменить' : null, one1 ? () => tasks.edit(items[0].id) : null);
+      const x = need(); if (!x.length) return; const items = x.map((t) => { const r = L.parseEvery(t, day); return { id: L.uid(), text: (r ? r.text : L.cap(t)).slice(0, 500), day: r ? L.firstEvery(r.every, day) : day, done: null, ...(r && { every: r.every }) }; }), one1 = items.length === 1;
+      s.close(); commit((d) => d.tasks.push(...items), one1 ? `Дело: ${rel(items[0].day)}${items[0].every ? `, ${L.everyText(items[0].every)}` : ''}` : `${nTasks(items.length)}: ${rel(day)}`, one1 ? 'Изменить' : null, one1 ? () => tasks.edit(items[0].id) : null);
     };
     const idea = () => { if (!need().length) return; s.close(); commit((d) => d.ideas.unshift({ id: L.uid(), text: L.cap(area.value.trim()), at: now }), 'Идея сохранена'); };
     const diaryNote = () => { if (!need().length) return; s.close(); commit((d) => { const o = (d.diary[day] ||= {}); o.text = ((o.text ? o.text + '\n\n' : '') + L.cap(area.value.trim())).slice(0, 20000); }, `Записано в дневник: ${rel(day)}`); };
@@ -42,9 +42,9 @@ export function capture(kind = null) {
       if (bad.length) { area.value = bad.join('\n'); err.textContent = 'Не вижу суммы. Допиши её цифрами, например «Кофе 3,50».'; area.focus(); } else s.close();
     };
     const food = () => {
-      const x = need(); if (!x.length) return; const good = [], bad = []; for (const t of x) { const p = parseMeal(t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
+      const x = need(); if (!x.length) return; const good = [], bad = []; for (const t of x) { const p = meal(st(), t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
       if (good.length) { const sum = good.reduce((n, y) => n + y.kcal, 0).toLocaleString('ru-RU'); commit((d) => d.meals.push(...good), `${good.length > 1 ? `Еда: ${good.length} на` : good[0].note ? `${good[0].note}:` : 'Еда:'} ${sum} ккал${day === now ? '' : `, ${rel(day)}`}`, good.length === 1 && !bad.length ? 'Изменить' : null, good.length === 1 && !bad.length ? () => sport.editMeal(good[0].id) : null); }
-      if (bad.length) { area.value = bad.join('\n'); err.textContent = 'Не вижу калорий. Допиши их, например «Обед 650» или «Обед 650 белок 30 жиры 20 углеводы 60».'; area.focus(); } else s.close();
+      if (bad.length) { area.value = bad.join('\n'); err.textContent = 'Не вижу калорий. Допиши их, например «Обед 650» или «Гречка 150 г». Новый продукт добавляется в «Спорт», «По граммам».'; area.focus(); } else s.close();
     };
     const feel = () => { if (!need().length) return; s.close(); commit((d) => { const o = (d.health[day] ||= {}); o.note = ((o.note ? o.note + '\n' : '') + L.cap(area.value.trim())).slice(0, 5000); }, `Самочувствие записано: ${rel(day)}`); };
     const kinds = [['tasks', 'Дело', task], ['money', 'Расход', expense], ['sport', 'Еда', food], ['health', 'Самочувствие', feel], ['goals', 'Идея', idea], ['diary', 'Дневник', diaryNote]].map(([c, t, f]) => h('button', { type: 'button', class: 'kind t-' + c, onclick: f }, h('i'), t));
@@ -68,13 +68,13 @@ export function evening() {
     const ex = st().expenses.filter((e) => e.date === day), left = L.tasksOn(st(), day).filter((t) => !t.done);
     const add = () => { const bad = [], good = []; for (const t of L.lines(draft)) { const p = L.expense(st(), t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
       draft = bad.join('\n'); err = bad.length ? 'Не вижу суммы. Допиши её цифрами.' : good.length ? '' : 'Напиши хотя бы один расход с суммой.'; good.length ? commit((d) => d.expenses.push(...good)) : s.draw(); };
-    const fed = st().meals.filter((x) => x.date === day), feed = () => { const bad = [], good = []; for (const t of L.lines(eat)) { const p = parseMeal(t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
+    const fed = st().meals.filter((x) => x.date === day), feed = () => { const bad = [], good = []; for (const t of L.lines(eat)) { const p = meal(st(), t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
       eat = bad.join('\n'); err2 = bad.length ? 'Не вижу калорий. Допиши их числом.' : good.length ? '' : 'Напиши, например, «Обед 650».'; good.length ? commit((d) => d.meals.push(...good)) : s.draw(); };
     return [h('section', { class: 't-money' }, h('div', { class: 'row' }, h('h3', null, 'Расходы за день'), h('b', null, euro(L.sum(ex)))),
       ex.length > 0 && h('ul', null, ex.map((e) => money.expRow(e, false))),
       h('div', { class: 'inline' }, h('textarea', { rows: 2, value: draft, 'data-k': 'ev', 'aria-label': 'Расходы за день', placeholder: 'Продукты 24\nТакси 9,50', oninput: (e) => { draft = e.target.value; } }), h('button', { class: 'round solid', 'aria-label': 'Добавить расходы', onclick: add }, icon('plus'))), h('p', { class: 'err', role: 'alert' }, err)),
     h('section', { class: 't-sport' }, h('div', { class: 'row' }, h('h3', null, 'Еда за день'), h('b', null, `${fed.reduce((n, x) => n + x.kcal, 0).toLocaleString('ru-RU')} ккал`)),
-      h('div', { class: 'inline' }, h('textarea', { rows: 2, value: eat, 'data-k': 'ev2', 'aria-label': 'Еда за день', placeholder: 'Обед 650\nУжин 500 белок 30', oninput: (e) => { eat = e.target.value; } }), h('button', { class: 'round solid', 'aria-label': 'Добавить еду', onclick: feed }, icon('plus'))), h('p', { class: 'err', role: 'alert' }, err2)),
+      h('div', { class: 'inline' }, h('textarea', { rows: 2, value: eat, 'data-k': 'ev2', 'aria-label': 'Еда за день', placeholder: 'Обед 650\nГречка 150 г', oninput: (e) => { eat = e.target.value; } }), h('button', { class: 'round solid', 'aria-label': 'Добавить еду', onclick: feed }, icon('plus'))), h('p', { class: 'err', role: 'alert' }, err2)),
     st().habits.length > 0 && h('section', { class: 't-sport' }, h('h3', null, 'Привычки'), h('ul', null, st().habits.map((x) => sport.habitRow(x, day)))),
     h('section', { class: 't-health' }, health.moodScale(day), health.energyScale(day)),
     h('section', { class: 't-diary' }, h('h3', null, 'Пара слов о дне'), h('textarea', { rows: 3, value: note, 'data-k': 'note', 'aria-label': 'Запись в дневник', maxlength: 20000, placeholder: 'Что запомнилось?', oninput: (e) => { note = e.target.value; } })),

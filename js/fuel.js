@@ -1,5 +1,5 @@
 // Еда, расход энергии и прогноз веса. Чистые подсчёты: без экрана, без интернета и без ИИ.
-import { addDays, monday, daysTo, cap } from './logic.js';
+import { addDays, monday, daysTo, cap, uid } from './logic.js';
 export const PER_KG = 7700; // столько ккал примерно в килограмме веса
 export const FLOOR = 1200; // меньше в день приложение никогда не предлагает
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null), r10 = (v) => Math.round(v / 10) * 10;
@@ -22,6 +22,28 @@ export function parseMeal(line) {
   return { ...o, ...(note && { note }) };
 }
 export const fromMacros = (o) => Math.round((o.p || 0) * 4 + (o.f || 0) * 9 + (o.c || 0) * 4);
+
+// ---------- еда по граммам ----------
+// Примерные значения на 100 г готового продукта: ккал, белки, жиры, углеводы
+export const FOODS = [['Гречка, варёная', 110, 4.2, 1.1, 21], ['Рис, варёный', 130, 2.7, .3, 28], ['Овсянка, на воде', 88, 3, 1.7, 15], ['Макароны, варёные', 140, 5, 1.1, 27], ['Картофель, варёный', 82, 2, .4, 17], ['Хлеб белый', 262, 8, 3, 50], ['Хлеб ржаной', 200, 6.5, 1.2, 41],
+  ['Куриная грудка', 165, 31, 3.6, 0], ['Индейка, филе', 147, 30, 2.1, 0], ['Говядина, тушёная', 221, 26, 13, 0], ['Свинина, запечённая', 257, 26, 17, 0], ['Лосось', 206, 22, 12, 0], ['Треска', 105, 23, .9, 0], ['Тунец, в своём соку', 116, 26, 1, 0], ['Сосиски', 260, 11, 24, 2], ['Пельмени', 272, 12, 12, 29],
+  ['Яйцо', 155, 13, 11, 1], ['Творог 5%', 121, 17, 5, 1.8], ['Творог обезжиренный', 71, 16.5, 0, 1.3], ['Сыр твёрдый', 355, 25, 28, 0], ['Молоко 2,5%', 52, 2.8, 2.5, 4.7], ['Кефир 2,5%', 53, 2.9, 2.5, 4], ['Йогурт натуральный', 60, 4, 2.5, 5], ['Масло сливочное', 748, .5, 82.5, .8], ['Масло растительное', 884, 0, 100, 0],
+  ['Банан', 89, 1.1, .3, 23], ['Яблоко', 52, .3, .2, 14], ['Апельсин', 47, .9, .1, 12], ['Виноград', 69, .7, .2, 18], ['Огурец', 15, .7, .1, 3.6], ['Помидор', 18, .9, .2, 3.9], ['Капуста', 25, 1.3, .1, 5.8], ['Морковь', 41, .9, .2, 9.6], ['Авокадо', 160, 2, 15, 9],
+  ['Миндаль', 579, 21, 50, 22], ['Арахис', 567, 26, 49, 16], ['Шоколад молочный', 535, 7.6, 30, 59], ['Мёд', 304, .3, 0, 82], ['Сахар', 399, 0, 0, 99.8], ['Протеин, порошок', 386, 75, 6, 8]].map(([name, kcal, p, f, c]) => ({ name, kcal, p, f, c }));
+const low = (t) => t.toLowerCase().replace(/ё/g, 'е'), words = (t) => low(t).split(/[^\p{L}]+/u).filter((x) => x.length > 2);
+// Свои продукты первыми, недавние выше. Готовый список дополняет, повторов нет.
+export function foodList(s, q = '') { const own = new Set(s.foods.map((x) => low(x.name))), t = low(q.trim()); return [...s.foods, ...FOODS.filter((x) => !own.has(low(x.name)))].filter((x) => !t || low(x.name).includes(t)); }
+export function portion(x, g) { const o = { kcal: Math.max(1, Math.round(x.kcal * g / 100)) }; for (const k of ['p', 'f', 'c']) if (x[k] !== undefined) o[k] = Math.round(x[k] * g / 10) / 10; return o; }
+export const foodNote = (x, g) => `${x.name.split(',')[0]}, ${String(g).replace('.', ',')} г`;
+// «гречка 150 г», «200 грамм куриной грудки»: узнаём, только если все слова подошли к одному продукту
+const stem = (w) => w.slice(0, Math.max(3, w.length - (w.length > 6 ? 3 : w.length > 4 ? 2 : 1))), SKIP = /^(завтрак|обед|ужин|перекус|свар|вар[её]н|отвар|жарен|запеч|туш[её]н|филе|порош|вод|сво|сок)/;
+export function byGrams(s, line) {
+  const m = line.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:г|гр|грамм\p{L}*)(?!\p{L})\.?/iu); if (!m) return null; const g = num(m[1]), rest = line.slice(0, m.index) + ' ' + line.slice(m.index + m[0].length); if (/\d/.test(rest.replace(/\d+(?:[.,]\d+)?\s*%/g, '')) || !g || g > 5000) return null;
+  const said = words(rest).filter((w) => !SKIP.test(w)); if (!said.length) return null; const pct = rest.match(/\d+(?:[.,]\d+)?\s*%/)?.[0].replace(/\s/g, ''), ok = foodList(s).filter((x) => { const need = words(x.name.split(',')[0]).filter((w) => !SKIP.test(w)); return need.length && said.every((w) => need.some((n) => w.startsWith(stem(n)) || (n === 'яйцо' && w === 'яиц'))) && (need.length === 1 || need.some((n) => said.some((w) => w.startsWith(stem(n))))); });
+  const x = ok.find((y) => pct && y.name.includes(pct)) || ok.find((y) => words(y.name.split(',')[0]).length === said.length) || ok[0]; return x ? { ...portion(x, g), note: foodNote(x, g) } : null;
+}
+export const meal = (s, line) => byGrams(s, line) || parseMeal(line);
+export function keepFood(s, x, g) { const i = s.foods.findIndex((y) => low(y.name) === low(x.name)), o = { ...x, id: x.id || (i >= 0 ? s.foods[i].id : uid()), ...(g && { g }) }; if (i >= 0) s.foods.splice(i, 1); s.foods.unshift(o); return o; }
 
 // ---------- день и неделя ----------
 export const mealsOn = (s, d) => s.meals.filter((x) => x.date === d);

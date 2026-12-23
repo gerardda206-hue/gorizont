@@ -1,7 +1,8 @@
 import * as L from './logic.js';
 import { h, icon, bar } from './dom.js';
+import { model, spinner } from './models.js';
 import { dayOptions } from './tasks.js';
-import { app, st, commit, formSheet, form, field, text, money, date, primary, quiet, add, card, upsert, euro, cap, dm, rel, nDays, photo, takePhoto, viewPhoto, openSheet, chips, dmy } from './ui.js';
+import { app, st, commit, formSheet, form, field, text, money, date, primary, quiet, add, card, upsert, euro, cap, dm, rel, nDays, photo, takePhoto, viewPhoto, openSheet, chips, dmy, toast, undo } from './ui.js';
 const T = { tint: 'goals' }, find = (s, id) => s.goals.find((g) => g.id === id);
 export const reset = () => {};
 
@@ -14,7 +15,7 @@ export function editGoal(id, saving) {
     if (!f.name.trim()) return 'Напиши название.'; if (!zero(f.target) && !target || saving && !target) return 'Введи нужную сумму.'; if (saved === null) return 'Проверь, сколько уже есть.';
     const steps = [...g.steps, ...L.lines(f.steps || '').map((x) => ({ id: L.uid(), text: cap(x).slice(0, 500), done: null }))];
     s.close(); commit((d) => upsert(d.goals, { id: id || L.uid(), name: cap(f.name.trim()), due: L.isDay(f.due) ? f.due : null, created: g.created || app.day, done: g.done || null, target, saved, cover: g.cover || null, steps }), 'Цель сохранена');
-  }), id && [h('div', { class: 'two' }, quiet(g.cover ? 'Сменить обложку' : 'Добавить обложку', () => cover(id)), quiet(g.done ? 'Вернуть в путь' : 'Цель достигнута', () => { s.close(); commit((d) => { find(d, id).done = g.done ? null : app.day; }, g.done ? 'Цель снова в пути' : 'Поздравляю, цель достигнута!'); })),
+  }), id && [h('div', { class: 'two' }, quiet(g.cover ? 'Сменить обложку' : 'Добавить обложку', () => cover(id)), quiet(g.done ? 'Вернуть в путь' : 'Цель достигнута', () => { s.close(); if (g.done) return commit((d) => { find(d, id).done = null; }, 'Цель снова в пути'); if (commit((d) => { find(d, id).done = app.day; }) && !app.sheet) openSheet('Мечта сбылась', (q) => [h('div', { class: 'prize' }, spinner('cup', 'big'), h('h3', null, g.name), h('p', { class: 'hint' }, 'Это навсегда твоё.')), primary('Здорово', { onclick: q.close })], T); toast('Поздравляю, цель достигнута!', 'Отменить', () => { app.sheet?.close(); undo(); }); })),
     quiet('Удалить цель', () => { s.close(); commit((d) => { d.goals = d.goals.filter((x) => x.id !== id); }, 'Цель удалена'); }, 'danger')]], T);
 }
 const cover = (id) => takePhoto((p) => commit((d) => { const g = find(d, id); if (g) g.cover = p; }, 'Обложка сохранена'));
@@ -67,5 +68,5 @@ function timeline(all) {
 export function view() {
   const all = st().goals, go = all.filter((g) => !g.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9')), ok = all.filter((g) => g.done);
   return [timeline(go), go.length ? go.map(goalCard) : h('p', { class: 'big-empty' }, 'Запиши мечту, даже если она пока далеко. Разбей её на маленькие шаги и отправляй их в дела по одному.'), primary('Новая цель', { onclick: () => editGoal() }),
-    ok.length > 0 && card('Сбылось', h('ul', null, ok.map((g) => h('li', { class: 'line' }, h('button', { class: 'text', onclick: () => editGoal(g.id) }, g.name, h('small', null, cap(rel(g.done))))))))];
+    ok.length > 0 && card('Сбылось', h('ul', null, ok.map((g) => h('li', { class: 'line won' }, model('cup'), h('button', { class: 'text', onclick: () => editGoal(g.id) }, g.name, h('small', null, cap(rel(g.done))))))))];
 }

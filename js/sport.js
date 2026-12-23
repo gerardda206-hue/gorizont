@@ -4,6 +4,8 @@ import * as F from './fuel.js';
 import { h, icon, bar, count } from './dom.js';
 import { app, st, commit, openSheet, formSheet, form, field, text, decimal, date, pick, chips, segs, primary, quiet, add, card, stepper, remover, delRow, drop, SWIPE, upsert, number, comma, cap, rel, dm, dmy, one, hours, nDays, plural, WD, wdFull, photo, takePhoto, viewPhoto } from './ui.js';
 import { daysChart, lineChart } from './charts.js';
+import { begin, banner } from './train.js';
+import { grams } from './grams.js';
 let cur = null, bodyKey = 'kg', pair = null, cut = 50, seg = 'day', mon = null;
 export const reset = () => { cur = null; pair = null; mon = null; seg = 'day'; };
 const T = { tint: 'sport' };
@@ -36,7 +38,7 @@ export function editMeal(id, d = cur || app.day) {
   formSheet(id ? 'Еда' : 'Записать еду', (s) => {
     const kcal = text('kcal', o.kcal, { inputmode: 'numeric', 'data-focus': !id, placeholder: '650', class: 'grand' }), mac = MAC.map(([k, n]) => [k, n, decimal(k, o[k], { placeholder: '–' })]), note = text('note', o.note, { placeholder: 'Например, обед' });
     const fill = (x) => { kcal.value = x.kcal; for (const [k, , i] of mac) i.value = comma(x[k]); note.value = x.note || ''; };
-    return [form([field('Калории', kcal), h('div', { class: 'trio' }, mac.map(([, n, i]) => field(`${n}, г`, i))), field('Что это было (можно пропустить)', note), fav.length > 0 && h('div', { class: 'field' }, h('span', null, 'Как раньше'), h('div', { class: 'chips' }, fav.map((x) => h('button', { type: 'button', class: 'chip', onclick: () => fill(x) }, `${x.note.slice(0, 24)} ${kc(x.kcal)}`)))), field('Дата', date('date', o.date || d, { max: app.day }))], (f) => {
+    return [form([field('Калории', kcal), !id && quiet('Посчитать по граммам', () => grams(d)), h('div', { class: 'trio' }, mac.map(([, n, i]) => field(`${n}, г`, i))), field('Что это было (можно пропустить)', note), fav.length > 0 && h('div', { class: 'field' }, h('span', null, 'Как раньше'), h('div', { class: 'chips' }, fav.map((x) => h('button', { type: 'button', class: 'chip', onclick: () => fill(x) }, `${x.note.slice(0, 24)} ${kc(x.kcal)}`)))), field('Дата', date('date', o.date || d, { max: app.day }))], (f) => {
       const r = { id: id || L.uid(), date: f.date }; for (const [k, n] of MAC) if (f[k].trim()) { const v = number(f[k]); if (v === null || v > 2000) return `Проверь: ${n.toLowerCase()}.`; r[k] = Math.round(v * 100) / 100; }
       const v = f.kcal.trim() ? number(f.kcal) : F.fromMacros(r); if (!v || v > 20000) return 'Напиши калории числом, например 650. Или белки, жиры и углеводы, тогда посчитаю.'; if (!L.isDay(f.date) || f.date > app.day) return 'Выбери сегодняшнюю или прошедшую дату.';
       r.kcal = Math.max(1, Math.round(v)); if (f.note.trim()) r.note = cap(f.note.trim()); s.close(); commit((x) => upsert(x.meals, r), `${kc(r.kcal)} ккал${f.date === app.day ? '' : `, ${rel(f.date)}`}`);
@@ -66,7 +68,7 @@ function foodCard(d) {
     h('p', { class: 'hint' }, !w.plan ? 'Поставь калории на неделю, и здесь появится, сколько ещё можно сегодня.' : now ? [over ? `Сегодня на ${kc(-w.rest)} больше нормы, остаток недели пересчитан.` : `Сегодня ещё ${kc(w.rest)} ккал.`, w.left >= 0 ? `На неделю осталось ${kc(w.left)} из ${kc(w.plan.kcal)}.` : 'План недели уже выбран.', w.low && 'Меньше 1200 в день не предлагаю: спокойно начни новую неделю.'].filter(Boolean).join(' ') : `В среднем по плану ${kc(w.per)} в день.`),
     (e.p + e.f + e.c > 0 || w.plan?.p || w.plan?.f || w.plan?.c) && h('div', { class: 'macros' }, MAC.map(([k, n]) => h('div', null, h('small', null, n), h('b', null, kc(e[k]), h('i', null, w.plan?.[k] ? ` из ${w.plan[k]} г` : ' г')), w.plan?.[k] ? bar('m-' + k, e[k] / w.plan[k]) : null))),
     fav.length > 0 && h('div', { class: 'chips gap', role: 'group', 'aria-label': 'Повторить еду' }, fav.map((x) => h('button', { class: 'chip', 'aria-label': `Записать ещё раз: ${x.note}, ${x.kcal} ккал`, onclick: () => commit((s) => s.meals.push({ ...x, id: L.uid(), date: d }), `${x.note}: ${kc(x.kcal)} ккал`) }, `${x.note.slice(0, 22)} ${kc(x.kcal)}`))),
-    list.length > 0 && h('ul', { class: 'gap' }, list.map((x) => mealRow(x))), h('div', { class: 'two' }, primary('Записать еду', { onclick: () => editMeal(null, d) }), quiet(w.plan ? 'План недели' : 'Поставить план', () => editEat(L.monday(d)))));
+    list.length > 0 && h('ul', { class: 'gap' }, list.map((x) => mealRow(x))), primary('Записать еду', { onclick: () => editMeal(null, d) }), h('div', { class: 'two' }, quiet('По граммам', () => grams(d)), quiet(w.plan ? 'План недели' : 'Поставить план', () => editEat(L.monday(d)))));
 }
 
 // ---------- шаги ----------
@@ -95,7 +97,7 @@ function weekTab() {
       h('small', null, WD[i]), h('em', null, +x.d.slice(8)), h('span', { class: 'spot' + (x.done.length ? ' on' : x.left.length ? (x.d < app.day ? ' miss' : ' plan') : '') }, x.done.length > 0 && icon('check'))))),
     h('p', { class: 'hint gap' }, done.length ? `Сделано ${done.length}${done.length + left.length > done.length ? ` из ${done.length + left.length}` : ''} ${plural(done.length + left.length, 'тренировки', 'тренировок', 'тренировок')}${min ? `, ${hours(min)}` : ''}` : left.length ? `По плану ${left.length} ${plural(left.length, 'тренировка', 'тренировки', 'тренировок')}` : 'Нажми на день, чтобы отметить план или записать тренировку.'),
     all.length > 0 && h('ul', { class: 'gap' }, all),
-    m <= now && h('div', { class: 'two' }, primary('Записать', { onclick: () => editWorkout(null, m === now ? app.day : L.addDays(m, 6)) }), s.workouts.length > 0 && quiet('Повторить', repeat)),
+    m === now && !s.live && primary('Начать тренировку', { onclick: begin }), m <= now && h('div', { class: 'two' }, (m === now ? (t, o) => quiet(t, o.onclick) : primary)('Записать', { onclick: () => editWorkout(null, m === now ? app.day : L.addDays(m, 6)) }), s.workouts.length > 0 && quiet('Повторить', repeat)),
     !w.some((x) => x.plan) && had && m >= now && quiet('План как на прошлой неделе', () => commit((x) => L.copyPlan(x, before, m), 'План скопирован')), s.workouts.length > 0 && add2('Все тренировки', allWorkouts)),
   card('Калории за неделю', e.plan ? [h('p', { class: 'num' }, count('kw' + m, e.total, kc, null, 1), h('i', null, ` из ${kc(e.plan.kcal)} ккал`)), bar('kweek', e.total / e.plan.kcal, 'thick'), h('p', { class: 'hint' }, past ? (e.logged ? `В среднем ${kc(avg)} ккал в день, записано дней: ${e.logged}.` : 'За эту неделю еда не записана.') : m > now ? `Это ${kc(e.per)} ккал в день.` : `${e.left >= 0 ? `Осталось ${kc(e.left)}` : `Больше плана на ${kc(-e.left)}`}. Норма на сегодня ${kc(e.today)} ккал.${e.guess ? ` ${nDays(e.guess)} без записей считаю по норме.` : ''}`)] : h('p', { class: 'hint' }, 'Поставь, сколько калорий хочешь съесть за всю неделю, и приложение само разделит остаток на оставшиеся дни.'),
     e.logged > 0 && daysChart({ title: 'По дням', days: e.days.map((x) => x.d), values: e.days.map((x) => x.kcal || null), max, enter: app.enter, norm: e.per || null, normText: e.per ? `Норма ${kc(e.per)}` : '', summary: `В среднем ${kc(avg)}`, ticks: WD, text: (i) => `${cap(rel(e.days[i].d))}: ${e.days[i].kcal ? `${kc(e.days[i].kcal)} ккал` : 'нет записи'}` }),
@@ -135,7 +137,7 @@ export function editWorkout(id, d = cur || app.day, from = null) {
     }, from?.id ? 'Записать' : 'Сохранить'), id && h('div', { class: 'two' }, quiet('Повторить сегодня', () => { s.close(); editWorkout(null, app.day, w); }), remover(s, 'Удалить', 'workouts', id, 'Тренировка удалена'))];
   }, T);
 }
-function fresh(b, o) { // новый рекорд говорим сразу
+export function fresh(b, o) { // новый рекорд говорим сразу
   for (const x of o.sets || []) { const r = b.lifts.find((y) => y.name.toLowerCase() === x.ex.toLowerCase()); if (r && x.kg > r.kg) return `Новый рекорд: ${x.ex}, ${one(x.kg, 2)} кг`; }
   const d = b.dist[o.type]; if (d && o.km > d.far.km) return `Новый рекорд: ${one(o.km, 2)} км`; if (d?.fast && o.km >= 1 && L.pace(o) && L.pace(o) < d.fast.pace) return `Новый рекорд: ${L.paceText(L.pace(o))}`;
   return null;
@@ -251,5 +253,5 @@ function growTab() {
 }
 export function view() {
   cur ||= app.day; const opts = [['day', 'День'], ['week', 'Неделя'], ['body', 'Тело'], ['grow', 'Рост']];
-  return [segs('Спорт', opts, seg, (v) => { seg = v; app.enter = 'soft'; app.render(); }), { day: dayTab, week: weekTab, body: () => [forecastCard(), bodyCard(), shotsCard()], grow: growTab }[seg]()];
+  return [banner(), segs('Спорт', opts, seg, (v) => { seg = v; app.enter = 'soft'; app.render(); }), { day: dayTab, week: weekTab, body: () => [forecastCard(), bodyCard(), shotsCard()], grow: growTab }[seg]()];
 }

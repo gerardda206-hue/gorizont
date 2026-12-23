@@ -3,6 +3,7 @@ import * as L from './logic.js';
 import * as S from './store.js';
 import * as T from './stats.js';
 import { h, icon, calm } from './dom.js';
+import { model, spinner } from './models.js';
 import { app, st, openSheet, chips, primary, quiet, call, card, stepper, euro, plural, cap, dm, rel, wdFull, fmt, monthName, one, hours, nTasks, nDays, TINT, NAME, photo, flat } from './ui.js';
 import { MOODS } from './health.js';
 import { table } from './charts.js';
@@ -99,7 +100,7 @@ export function story(kind) {
   if (T.isEmpty(x)) { from = kind === 'week' ? L.monday(app.day) : app.day.slice(0, 7) + '-01'; to = kind === 'week' ? L.addDays(from, 6) : `${app.day.slice(0, 7)}-${L.daysInMonth(app.day.slice(0, 7))}`; x = T.summary(st(), from, to); }
   const p = kind === 'week' ? T.summary(st(), L.addDays(from, -7), L.addDays(to, -7)) : T.summary(st(), L.addMonths(from.slice(0, 7), -1) + '-01', L.addDays(from, -1)), all = slides(kind, x, p); let i = 0, was = -1, sx = null, swiped = false;
   const box = h('div', { class: 'slide', 'aria-live': 'polite' }), segs = h('div', { class: 'segs', 'aria-hidden': 'true' }, all.map(() => h('i')));
-  const show = (n) => { if (n < 0) return; if (n >= all.length) return close(); i = n; const [k, title, kids] = all[i]; dlg.style.setProperty('--hue', TINT[k] || TINT.tasks); dlg.style.setProperty('--dx', (n < was ? -46 : 46) + 'px'); was = n; box.replaceChildren(h('div', null, h('h2', null, title), flat(kids))); [...segs.children].forEach((s, j) => s.classList.toggle('on', j <= i)); prev.disabled = !i; next.setAttribute('aria-label', i === all.length - 1 ? 'Закрыть итоги' : 'Дальше'); };
+  const show = (n) => { if (n < 0) return; if (n >= all.length) return close(); i = n; const [k, title, kids] = all[i]; dlg.style.setProperty('--hue', TINT[k] || TINT.tasks); dlg.style.setProperty('--dx', (n < was ? -46 : 46) + 'px'); was = n; const pic = k === 'home' || (k === 'diary' && x.photos.length) ? null : /^Мечта/.test(title) ? 'cup' : /^Редк/.test(title) ? 'medal' : k; box.replaceChildren(h('div', null, pic && spinner(pic, 'show3', true), h('h2', null, title), flat(kids))); [...segs.children].forEach((s, j) => s.classList.toggle('on', j <= i)); prev.disabled = !i; next.setAttribute('aria-label', i === all.length - 1 ? 'Закрыть итоги' : 'Дальше'); };
   const close = () => { dlg.classList.add('open'); app.sheet = null; setTimeout(() => { dlg.close(); dlg.remove(); }, calm() ? 0 : 300); S.note((d) => { d.seen[kind] = x.from; }); app.render(); };
   const prev = h('button', { class: 'side l', 'aria-label': 'Назад', onclick: () => swiped || show(i - 1) }), next = h('button', { class: 'side r', onclick: () => swiped || show(i + 1) });
   const dlg = h('dialog', { class: 'story', tabindex: -1, 'aria-label': kind === 'week' ? 'Итоги недели' : 'Итоги месяца' }, box, prev, next, segs, h('button', { class: 'round x', 'aria-label': 'Закрыть', onclick: close }, icon('close')));
@@ -113,17 +114,17 @@ export function storyCalls() {
 }
 
 // ---------- достижения ----------
-const medal = (on) => h('span', { class: 'medal' + (on ? ' on' : ''), 'aria-hidden': 'true' }, icon('star'));
+const medal = (on, id) => h('span', { class: 'medal' + (on ? ' on' : ''), 'aria-hidden': 'true' }, model(id === 'goal' ? 'cup' : 'medal'));
 function awardsCard() {
   const a = T.awards(st(), app.day), got = a.filter((x) => st().badges[x.id]), rest = a.filter((x) => !st().badges[x.id]).sort((x, y) => y.share - x.share);
-  const row = (x) => h('li', { class: 'award' }, medal(st().badges[x.id]), h('span', { class: 'text' }, x.name, h('small', null, st().badges[x.id] ? `${x.text}. ${cap(rel(st().badges[x.id]))}` : x.text)), !st().badges[x.id] && x.share > 0 && h('b', null, `${Math.floor(x.share * 100)}%`));
+  const row = (x) => h('li', { class: 'award' }, medal(st().badges[x.id], x.id), h('span', { class: 'text' }, x.name, h('small', null, st().badges[x.id] ? `${x.text}. ${cap(rel(st().badges[x.id]))}` : x.text)), !st().badges[x.id] && x.share > 0 && h('b', null, `${Math.floor(x.share * 100)}%`));
   return card('Редкие достижения', h('p', { class: 'hint' }, got.length ? `Открыто ${got.length} из ${a.length}` : 'Их немного, и каждое нужно заслужить.'), h('ul', null, got.map(row), rest.slice(0, 3).map(row)), rest.length > 3 && quiet('Все достижения', () => openSheet('Редкие достижения', () => h('ul', null, [...got, ...rest].map(row)))));
 }
 // silent: при входе отмечаем без праздника, например после переноса данных
 export function celebrate(silent) {
   if (app.locked || app.sheet) return; const fresh = T.awards(st(), app.day).filter((x) => x.ok && !st().badges[x.id]); if (!fresh.length) return;
   S.note((d) => { for (const x of fresh) d.badges[x.id] = app.day; }); if (silent) return;
-  openSheet('Редкое достижение', (s) => [h('div', { class: 'prize' }, medal(true), h('h3', null, fresh[0].name), h('p', { class: 'hint' }, fresh.map((x) => x.text).join('. '))), primary('Здорово', { onclick: s.close })], { tint: 'goals' });
+  openSheet('Редкое достижение', (s) => [h('div', { class: 'prize' }, spinner(fresh[0].id === 'goal' ? 'cup' : 'medal', 'big'), h('h3', null, fresh[0].name), h('p', { class: 'hint' }, fresh.map((x) => x.text).join('. '))), primary('Здорово', { onclick: s.close })], { tint: 'goals' });
 }
 
 export const view = () => [h('header', { class: 'title' }, h('h1', null, 'Графики'), finder()),
