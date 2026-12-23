@@ -1,5 +1,6 @@
 // Подсчёты для графиков, итогов и достижений. Без экрана.
 import * as L from './logic.js';
+import * as F from './fuel.js';
 const between = (a, from, to, k = 'date') => a.filter((x) => x[k] && x[k] >= from && x[k] <= to);
 const avg = (a) => (a.length ? a.reduce((p, c) => p + c, 0) / a.length : null);
 export const range = (from, to) => { const out = []; for (let d = from; d <= to; d = L.addDays(d, 1)) out.push(d); return out; };
@@ -12,6 +13,7 @@ export function daily(s, k) {
   if (k === 'money') for (const e of s.expenses) add(e.date, e.amount);
   if (k === 'sport') for (const w of s.workouts) add(w.date, w.min || 1);
   if (k === 'study') for (const x of s.study) add(x.date, x.min);
+  if (k === 'kcal') for (const x of s.meals) add(x.date, x.kcal);
   return m;
 }
 // Яркость 1–5: настроение как есть, остальное по пятым долям твоих же дней, чтобы один большой день не гасил все прочие
@@ -57,6 +59,9 @@ export function search(s, q, typeName = (k) => k) {
   add('goals', 'Цели и шаги', s.goals.flatMap((g) => [{ id: g.id, title: g.name, date: g.due, hay: g.name }, ...g.steps.map((x) => ({ id: g.id, step: x.id, title: x.text, extra: `Цель «${g.name}»`, date: x.done, done: !!x.done, hay: x.text }))]));
   add('diary', 'Дневник', Object.entries(s.diary).filter(([, o]) => o.text).map(([d, o]) => ({ id: d, title: snip(o.text, w[0]), date: d, hay: o.text })));
   add('workouts', 'Тренировки', s.workouts.map((x) => { const ex = [...new Set((x.sets || []).map((y) => y.ex))].join(', '); return { id: x.id, title: typeName(x.type), date: x.date, extra: [ex, x.note].filter(Boolean).join('. '), hay: `${typeName(x.type)} ${ex} ${x.note || ''}` }; }));
+  add('meals', 'Еда', s.meals.filter((x) => x.note).map((x) => ({ id: x.id, title: x.note, date: x.date, extra: `${x.kcal} ккал`, hay: x.note })));
+  add('pains', 'Самочувствие', [...s.pains.map((x) => ({ id: x.id, title: x.what, date: x.date, extra: x.note, hay: `${x.what} ${x.note || ''} боль` })), ...Object.entries(s.health).filter(([, o]) => o.note).map(([d, o]) => ({ id: d, feel: true, title: snip(o.note, w[0]), date: d, hay: o.note }))]);
+  add('labs', 'Анализы', s.labs.map((x) => ({ id: x.id, title: x.name, date: x.date, extra: x.vals.map((y) => y.name).join(', '), hay: `${x.name} ${x.note || ''} ${x.vals.map((y) => y.name).join(' ')} анализ` })));
   add('subjects', 'Учёба', s.subjects.map((x) => ({ id: x.id, title: x.name, date: x.exam, hay: `${x.name} ${x.level}` })));
   add('shifts', 'Смены', s.shifts.filter((x) => x.note).map((x) => ({ id: x.id, title: x.note, date: x.date, extra: `${x.from}–${x.to}`, hay: x.note })));
   return out;
@@ -69,14 +74,16 @@ export function summary(s, from, to) {
   const done = between(s.tasks, from, to, 'done'), ex = between(s.expenses, from, to), w = between(s.workouts, from, to), hd = Object.keys(s.health).filter((d) => d >= from && d <= to), v = (k) => hd.map((d) => s.health[d][k]).filter(Boolean);
   const per = {}; for (const t of done) per[t.done] = (per[t.done] || 0) + 1; const best = Object.entries(per).sort((a, b) => b[1] - a[1])[0];
   const cats = s.cats.map(({ id: k, name }) => ({ k, name, v: L.sum(ex.filter((e) => e.cat === k)) })).sort((a, b) => b.v - a.v), mood = v('mood'), top = hd.filter((d) => s.health[d].mood).sort((a, b) => s.health[b].mood - s.health[a].mood)[0];
+  const fed = {}; for (const x of between(s.meals, from, to)) fed[x.date] = (fed[x.date] || 0) + x.kcal; const ache = L.painStats(s, from, to);
   const notes = Object.keys(s.diary).filter((d) => d >= from && d <= to).sort();
   return {
+    kcal: avg(Object.values(fed)), kcalDays: Object.keys(fed).length, ache: ache[0] || null,
     from, to, tasks: done.length, best: best ? { day: best[0], n: best[1] } : null, spent: L.sum(ex), cat: cats[0].v ? cats[0] : null, income: L.sum(between(s.incomes, from, to)), saved: L.sum(between(s.moves, from, to)),
     workouts: w.length, sport: w.reduce((n, x) => n + (x.min || 0), 0), km: Math.round(w.reduce((n, x) => n + (x.km || 0), 0) * 100) / 100, water: avg(v('water')), waterDays: hd.filter((d) => s.health[d].water >= s.waterNorm).length, mood: avg(mood), moodTop: top || null, energy: avg(v('energy')),
     steps: s.goals.flatMap((g) => g.steps).filter((x) => x.done && x.done >= from && x.done <= to).length, reached: between(s.goals, from, to, 'done').map((g) => g.name), notes: notes.length, photos: notes.filter((d) => s.diary[d].photo).map((d) => s.diary[d].photo), study: between(s.study, from, to).reduce((n, x) => n + x.min, 0), shifts: between(s.shifts, from, to).length,
   };
 }
-export const isEmpty = (x) => !(x.tasks || x.spent || x.income || x.workouts || x.mood || x.water || x.energy || x.steps || x.notes || x.study || x.shifts || x.saved);
+export const isEmpty = (x) => !(x.tasks || x.spent || x.income || x.workouts || x.mood || x.water || x.energy || x.steps || x.notes || x.study || x.shifts || x.saved || x.kcal || x.ache);
 // Честное сравнение: столько же дней прошлой недели, сколько прошло на этой
 export function versus(s, today) { const mon = L.monday(today); return { now: summary(s, mon, today), was: summary(s, L.addDays(mon, -7), L.addDays(today, -7)) }; }
 // Для итогов берём последний законченный период. Воскресенье и последний день месяца уже считаются законченными.
@@ -99,6 +106,6 @@ export function awards(s, today) {
   return [
     n('goal', 'Мечта сбылась', 'Первая достигнутая цель', s.goals.filter((g) => g.done).length, 1), n('week', 'Чистый горизонт', 'Неделя, в которой сделано всё задуманное', +cleanWeek(s, today), 1), n('tasks', 'Сотня дел', '100 сделанных дел', done, 100), n('tasks1000', 'Тысяча дел', '1000 сделанных дел', done, 1000),
     n('limit', 'Точный курс', 'Целый месяц в пределах лимита', +inLimit(s, today), 1), n('saved', 'Звёздный запас', 'Отложено 1000 €', kept, 100000), n('sport', 'Сила притяжения', '30 тренировок', s.workouts.length, 30), n('km', 'Дальний путь', '100 километров бегом и пешком', km, 100),
-    n('water', 'Океан', '14 дней подряд с нормой воды', wet, 14), n('diary', 'Летописец', '30 записей в дневнике', notes, 30), n('study', 'Новый язык звёзд', '50 часов учёбы', min, 3000), n('parade', 'Парад планет', 'Все шесть планет цветут', L.SPHERES.filter((k) => L.life(s, k, today) >= .7).length, 6),
+    n('water', 'Океан', '14 дней подряд с нормой воды', wet, 14), n('diary', 'Летописец', '30 записей в дневнике', notes, 30), n('study', 'Новый язык звёзд', '50 часов учёбы', min, 3000), n('parade', 'Парад планет', 'Все семь планет цветут', L.SPHERES.filter((k) => L.life(s, k, today) >= .7).length, L.SPHERES.length),
   ];
 }

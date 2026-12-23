@@ -38,9 +38,9 @@ export function monthChart({ cum, dim, limit, name, enter }) {
 }
 
 // Столбики или точки за 14 дней
-export function daysChart({ title, days, values, max, text, summary, kind = 'bars', ticks = [], enter, tint }) {
-  const bars = kind.startsWith('bars'), H = 94, bot = H - 22, top = 10, step = (W - 8) / days.length, bw = Math.min(14, step - 6);
-  const x = (i) => 4 + step * (i + .5), y = (v) => bot - (v / Math.max(max, ...values.map((v) => v || 0))) * (bot - top);
+export function daysChart({ title, days, values, max, text, summary, kind = 'bars', ticks = [], enter, tint, norm = null, normText = '' }) {
+  const bars = kind.startsWith('bars'), H = norm ? 118 : 94, bot = H - 22, top = norm ? 24 : 10, step = (W - 8) / days.length, bw = Math.min(14, step - 6);
+  const x = (i) => 4 + step * (i + .5), y = (v) => bot - (v / Math.max(max, norm || 0, ...values.map((v) => v || 0))) * (bot - top);
   const readout = h('span', { class: 'readout' }, summary);
   const marks = values.map((v, i) => {
     if (bars) {
@@ -51,9 +51,9 @@ export function daysChart({ title, days, values, max, text, summary, kind = 'bar
     return v ? h('circle', { class: 'dot', r: 5, cx: x(i), cy: y(v) }) : h('line', { class: 'none', x1: x(i) - 3, x2: x(i) + 3, y1: bot, y2: bot });
   });
   const seg = bars ? '' : values.map((v, i) => (v ? `${values[i - 1] ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}` : '')).join('');
-  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}. ${days.map((_, i) => text(i)).join('; ')}` },
-    h('line', { class: 'axis', x1: 4, x2: W - 4, y1: bot, y2: bot }), seg && h('path', { class: 'line', d: seg, pathLength: 1 }), marks,
-    ticks.map((t, i) => t && h('text', { x: x(i), y: H - 5, 'text-anchor': ticks.length > 6 ? (i ? 'end' : 'start') : 'middle', dx: ticks.length > 6 ? (i ? step / 2 : 4 - x(0)) : 0 }, t)));
+  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}. ${normText ? normText + '. ' : ''}${days.map((_, i) => text(i)).join('; ')}` },
+    h('line', { class: 'axis', x1: 4, x2: W - 4, y1: bot, y2: bot }), seg && h('path', { class: 'line', d: seg, pathLength: 1 }), marks, norm && [h('line', { class: 'ref', x1: 4, x2: W - 4, y1: y(norm), y2: y(norm) }), h('text', { x: W - 4, y: y(norm) - 5, 'text-anchor': 'end', class: 'halo' }, normText)],
+    ticks.map((t, i) => t && h('text', { x: x(i), y: H - 5, 'text-anchor': ticks.length > 7 ? (i ? 'end' : 'start') : 'middle', dx: ticks.length > 7 ? (i ? step / 2 : 4 - x(0)) : 0 }, t)));
   scrub(svg, days.length, x, readout, text, (i) => marks.forEach((m, k) => m.classList.toggle('dim', i >= 0 && k !== i)));
   return h('div', { class: 'mini ' + kind + (tint ? ' t-' + tint : '') }, h('div', { class: 'row' }, h('h3', null, title), readout), svg);
 }
@@ -70,14 +70,15 @@ export function duoChart({ title, months, a, b, names, text, summary, enter }) {
   return h('div', null, readout, h('div', { class: 'duo-key', 'aria-hidden': 'true' }, h('i', { class: 'inn' }), names[0], h('i', { class: 'out' }), names[1]), svg);
 }
 
-// Линия по датам с пропусками: вес, замеры, упражнения, накопления. goal рисует пунктир цели
-export function lineChart({ title, pts, unit, enter, goal = null, say }) {
-  const H = 130, top = 16, bot = H - 24, t0 = +toDate(pts[0].d), t1 = +toDate(pts.at(-1).d), vs = pts.map((p) => p.v), min = Math.min(...vs), top0 = Math.max(...vs), lo = goal === null ? min : Math.min(min, goal), hi = goal === null ? top0 : Math.max(top0, goal), pad = Math.max(hi - lo ? 0 : .5, (hi - lo) * .15), one = (v) => v.toLocaleString('ru-RU', { maximumFractionDigits: 1 }), full = say || ((v) => `${one(v)} ${unit}`), dm = (d) => toDate(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
-  const x = (i) => 8 + (t1 === t0 ? .5 : (toDate(pts[i].d) - t0) / (t1 - t0)) * (W - 48), y = (v) => bot - (v - lo + pad) / (hi - lo + 2 * pad) * (bot - top), d = 'M' + pts.map((p, i) => `${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join('L');
+// Линия по датам с пропусками: вес, замеры, упражнения, накопления. goal рисует пунктир цели, ahead продолжает линию прогнозом, band закрашивает норму
+export function lineChart({ title, pts, unit, enter, goal = null, say, ahead = null, band = null }) {
+  if (band) { const v = pts.map((p) => p.v), a = Math.min(...v), b = Math.max(...v), far = 2 * Math.max(b - a, b * .1); band = band.map((x) => (x === undefined || x < a - far || x > b + far ? undefined : x)); if (band[0] === undefined && band[1] === undefined) band = null; } // далёкий край нормы не сплющивает линию
+  const H = 130, top = 16, bot = H - 24, t0 = +toDate(pts[0].d), t1 = +toDate((ahead || pts.at(-1)).d), edge = [goal, ahead?.v, ...(band || [])].filter((v) => v !== null && v !== undefined), vs = pts.map((p) => p.v), min = Math.min(...vs), top0 = Math.max(...vs), lo = Math.min(min, ...edge), hi = Math.max(top0, ...edge), pad = Math.max(hi - lo ? 0 : .5, (hi - lo) * .15), one = (v) => v.toLocaleString('ru-RU', { maximumFractionDigits: 1 }), full = say || ((v) => `${one(v)} ${unit}`), dm = (d) => toDate(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
+  const at = (d) => 8 + (t1 === t0 ? .5 : (toDate(d) - t0) / (t1 - t0)) * (W - 48), x = (i) => at(pts[i].d), y = (v) => bot - (v - lo + pad) / (hi - lo + 2 * pad) * (bot - top), d = 'M' + pts.map((p, i) => `${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join('L');
   const readout = h('p', { class: 'readout' }, say ? `От ${say(min)} до ${say(top0)}` : `От ${one(min)} до ${one(top0)} ${unit}`), dot = h('circle', { class: 'dot', r: 5, cx: x(pts.length - 1), cy: y(vs.at(-1)) });
-  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}: ${pts.map((p) => `${dm(p.d)} ${full(p.v)}`).join('; ')}${goal === null ? '' : `. Цель ${full(goal)}`}` }, h('line', { class: 'axis', x1: 8, x2: W - 8, y1: bot, y2: bot }), min !== top0 && !say && [min, top0].map((v) => h('text', { x: W - 8, y: y(v) + 4, 'text-anchor': 'end' }, one(v))),
+  const svg = h('svg', { viewBox: `0 0 ${W} ${H}`, class: cls(enter), role: 'img', tabindex: 0, 'data-k': 'chart-' + title, 'aria-label': `${title}: ${pts.map((p) => `${dm(p.d)} ${full(p.v)}`).join('; ')}${goal === null ? '' : `. Цель ${full(goal)}`}${ahead ? `. По прогнозу ${dm(ahead.d)}` : ''}` }, band && (band[0] !== undefined || band[1] !== undefined) && [h('rect', { class: 'band', x: 8, width: W - 48, y: band[1] === undefined ? top - 6 : y(band[1]), height: Math.max(2, (band[0] === undefined ? bot : y(band[0])) - (band[1] === undefined ? top - 6 : y(band[1]))), rx: 6 }), h('text', { x: W - 8, y: Math.max(top + 4, band[1] === undefined ? top + 4 : y(band[1]) + 12), 'text-anchor': 'end' }, 'норма')], h('line', { class: 'axis', x1: 8, x2: W - 8, y1: bot, y2: bot }), min !== top0 && !say && !band && [min, top0].map((v) => h('text', { x: W - 8, y: y(v) + 4, 'text-anchor': 'end' }, one(v))),
     goal !== null && [h('line', { class: 'ref', x1: 8, x2: W - 40, y1: y(goal), y2: y(goal) }), h('text', { x: 8, y: y(goal) - 7 }, `Цель ${full(goal)}`)],
-    h('path', { class: 'area', d: `${d}L${x(pts.length - 1)} ${bot}L${x(0)} ${bot}Z` }), h('path', { class: 'line', d, pathLength: 1 }), dot, h('text', { x: 8, y: H - 5 }, dm(pts[0].d)), h('text', { x: W - 40, y: H - 5, 'text-anchor': 'end' }, dm(pts.at(-1).d)));
+    h('path', { class: 'area', d: `${d}L${x(pts.length - 1)} ${bot}L${x(0)} ${bot}Z` }), ahead && h('g', { class: 'ahead' }, h('path', { d: `M${x(pts.length - 1)} ${y(vs.at(-1))}L${at(ahead.d)} ${y(ahead.v)}` }), h('circle', { cx: at(ahead.d), cy: y(ahead.v), r: 5 })), h('path', { class: 'line', d, pathLength: 1 }), dot, h('text', { x: 8, y: H - 5 }, dm(pts[0].d)), ahead && x(pts.length - 1) > 90 && x(pts.length - 1) < W - 130 && h('text', { x: x(pts.length - 1), y: H - 5, 'text-anchor': 'middle' }, dm(pts.at(-1).d)), h('text', { x: W - 40, y: H - 5, 'text-anchor': 'end' }, ahead ? `прогноз ${dm(ahead.d)}` : dm(pts.at(-1).d)));
   scrub(svg, pts.length, x, readout, (i) => `${dm(pts[i].d)}: ${full(pts[i].v)}`, (i) => { const k = i < 0 ? pts.length - 1 : i; dot.setAttribute('cx', x(k)); dot.setAttribute('cy', y(vs[k])); });
   return h('div', null, readout, svg);
 }

@@ -87,7 +87,7 @@ export const sortedPays = () => [...st().payments].sort((a, b) => a.date.localeC
 
 // ---------- вкладки ----------
 const TABS = [['month', 'Месяц'], ['list', 'Траты'], ['save', 'Накопления'], ['pays', 'Платежи']], round = (v) => euro(Math.round(v / 100) * 100);
-const turn = (n) => { ym = L.addMonths(ym, n); all = false; only = null; app.enter = 'soft'; app.render(); };
+const turn = (n) => { app.side = n; ym = L.addMonths(ym, n); all = false; only = null; app.enter = 'soft'; app.render(); };
 const monthBar = (k) => stepper(monthName(ym), () => turn(-1), () => turn(1), k, ym === app.day.slice(0, 7));
 function monthTab() {
   const day = app.day, s = st(), m = L.month(s, ym, day), now = day.slice(0, 7), cur = ym === now, top = Math.max(...m.cats.map((c) => c.amount), 1), enter = app.enter;

@@ -11,8 +11,11 @@ import * as goals from './goals.js';
 import * as diary from './diary.js';
 import * as study from './study.js';
 import * as charts from './graphs.js';
+import * as sport from './sport.js';
+import { parseMeal } from './fuel.js';
+import { flip, ghost, thumbs, reveal } from './motion.js';
 import { lock, setup, whenOpen } from './lock.js';
-const V = { home, tasks, money, health, goals, diary, study, charts };
+const V = { home, tasks, money, health, sport, goals, diary, study, charts };
 
 // ---------- быстрая запись ----------
 export function capture(kind = null) {
@@ -38,12 +41,18 @@ export function capture(kind = null) {
       }
       if (bad.length) { area.value = bad.join('\n'); err.textContent = 'Не вижу суммы. Допиши её цифрами, например «Кофе 3,50».'; area.focus(); } else s.close();
     };
-    const kinds = [['tasks', 'Дело', task], ['money', 'Расход', expense], ['goals', 'Идея', idea], ['diary', 'Дневник', diaryNote]].map(([c, t, f]) => h('button', { type: 'button', class: 'kind t-' + c, onclick: f }, h('i'), t));
+    const food = () => {
+      const x = need(); if (!x.length) return; const good = [], bad = []; for (const t of x) { const p = parseMeal(t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
+      if (good.length) { const sum = good.reduce((n, y) => n + y.kcal, 0).toLocaleString('ru-RU'); commit((d) => d.meals.push(...good), `${good.length > 1 ? `Еда: ${good.length} на` : good[0].note ? `${good[0].note}:` : 'Еда:'} ${sum} ккал${day === now ? '' : `, ${rel(day)}`}`, good.length === 1 && !bad.length ? 'Изменить' : null, good.length === 1 && !bad.length ? () => sport.editMeal(good[0].id) : null); }
+      if (bad.length) { area.value = bad.join('\n'); err.textContent = 'Не вижу калорий. Допиши их, например «Обед 650» или «Обед 650 белок 30 жиры 20 углеводы 60».'; area.focus(); } else s.close();
+    };
+    const feel = () => { if (!need().length) return; s.close(); commit((d) => { const o = (d.health[day] ||= {}); o.note = ((o.note ? o.note + '\n' : '') + L.cap(area.value.trim())).slice(0, 5000); }, `Самочувствие записано: ${rel(day)}`); };
+    const kinds = [['tasks', 'Дело', task], ['money', 'Расход', expense], ['sport', 'Еда', food], ['health', 'Самочувствие', feel], ['goals', 'Идея', idea], ['diary', 'Дневник', diaryNote]].map(([c, t, f]) => h('button', { type: 'button', class: 'kind t-' + c, onclick: f }, h('i'), t));
     // Записи без текста: одно касание или сразу нужная форма. Набранный текст при этом не теряем
     const form0 = (f) => () => { if (area.value.trim()) { err.textContent = 'Сначала сохрани текст: выбери, что это.'; return; } f(); };
-    const quick = [['health', '+0,25 л', () => health.setWater(day, .25)], ['health', '+0,5 л', () => health.setWater(day, .5)], ['health', 'Замер', form0(() => health.editBody(null, day))], ['health', 'Тренировка', form0(() => health.editWorkout(null, day))], ['money', 'Доход', form0(() => money.editIncome(null, day))]].map(([c, t, f]) => h('button', { type: 'button', class: 'chip t-' + c, onclick: f }, h('i'), t));
+    const quick = [['sport', '+0,25 л', () => sport.setWater(day, .25)], ['sport', '+0,5 л', () => sport.setWater(day, .5)], ['sport', 'КБЖУ', form0(() => sport.editMeal(null, day))], ['sport', 'Тренировка', form0(() => sport.editWorkout(null, day))], ['sport', 'Замер', form0(() => sport.editBody(null, day))], ['health', 'Боль', form0(() => health.editPain(null, day))], ['money', 'Доход', form0(() => money.editIncome(null, day))]].map(([c, t, f]) => h('button', { type: 'button', class: 'chip t-' + c, onclick: f }, h('i'), t));
     const dates = [[L.addDays(now, -1), 'Вчера'], [now, 'Сегодня'], ...(only ? [] : [[L.addDays(now, 1), 'Завтра']]), ['', 'Дата']];
-    const sync = () => { const past = day < now, next = day > now; kinds[0].disabled = past; for (const b of [kinds[1], kinds[3], ...quick]) b.disabled = next; err.textContent = '';
+    const sync = () => { const past = day < now, next = day > now; kinds[0].disabled = past; for (const b of [kinds[1], kinds[2], kinds[3], kinds[5], ...quick]) b.disabled = next; err.textContent = '';
       note0.textContent = next ? 'На будущий день можно записать только дело.' : past ? 'За прошлый день можно записать всё, кроме дела.' : only ? 'Каждая новая строка это отдельный расход.' : 'Микрофон есть на клавиатуре. Каждая новая строка это отдельная запись.'; };
     const when = pick('День', dates, now, (v) => { if (v) { day = v; other.replaceChildren(); } else { const inp = h('input', { type: 'date', 'aria-label': 'Дата записи', value: day, max: only ? now : null, onchange: () => { if (L.isDay(inp.value) && !(only && inp.value > now)) { day = inp.value; sync(); } } }); other.replaceChildren(inp); } sync(); });
     when.className = 'when'; sync();
@@ -54,15 +63,19 @@ const field2 = (t, x) => h('div', { class: 'field' }, h('span', null, t), x);
 
 // ---------- вечерний итог ----------
 export function evening() {
-  let draft = '', err = '', note = st().diary[app.day]?.text || ''; const day = app.day;
+  let draft = '', err = '', eat = '', err2 = '', note = st().diary[app.day]?.text || ''; const day = app.day;
   openSheet('Вечерний итог', (s) => {
     const ex = st().expenses.filter((e) => e.date === day), left = L.tasksOn(st(), day).filter((t) => !t.done);
     const add = () => { const bad = [], good = []; for (const t of L.lines(draft)) { const p = L.expense(st(), t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
       draft = bad.join('\n'); err = bad.length ? 'Не вижу суммы. Допиши её цифрами.' : good.length ? '' : 'Напиши хотя бы один расход с суммой.'; good.length ? commit((d) => d.expenses.push(...good)) : s.draw(); };
+    const fed = st().meals.filter((x) => x.date === day), feed = () => { const bad = [], good = []; for (const t of L.lines(eat)) { const p = parseMeal(t); p ? good.push({ id: L.uid(), date: day, ...p }) : bad.push(t); }
+      eat = bad.join('\n'); err2 = bad.length ? 'Не вижу калорий. Допиши их числом.' : good.length ? '' : 'Напиши, например, «Обед 650».'; good.length ? commit((d) => d.meals.push(...good)) : s.draw(); };
     return [h('section', { class: 't-money' }, h('div', { class: 'row' }, h('h3', null, 'Расходы за день'), h('b', null, euro(L.sum(ex)))),
       ex.length > 0 && h('ul', null, ex.map((e) => money.expRow(e, false))),
       h('div', { class: 'inline' }, h('textarea', { rows: 2, value: draft, 'data-k': 'ev', 'aria-label': 'Расходы за день', placeholder: 'Продукты 24\nТакси 9,50', oninput: (e) => { draft = e.target.value; } }), h('button', { class: 'round solid', 'aria-label': 'Добавить расходы', onclick: add }, icon('plus'))), h('p', { class: 'err', role: 'alert' }, err)),
-    st().habits.length > 0 && h('section', { class: 't-health' }, h('h3', null, 'Привычки'), h('ul', null, st().habits.map((x) => health.habitRow(x, day)))),
+    h('section', { class: 't-sport' }, h('div', { class: 'row' }, h('h3', null, 'Еда за день'), h('b', null, `${fed.reduce((n, x) => n + x.kcal, 0).toLocaleString('ru-RU')} ккал`)),
+      h('div', { class: 'inline' }, h('textarea', { rows: 2, value: eat, 'data-k': 'ev2', 'aria-label': 'Еда за день', placeholder: 'Обед 650\nУжин 500 белок 30', oninput: (e) => { eat = e.target.value; } }), h('button', { class: 'round solid', 'aria-label': 'Добавить еду', onclick: feed }, icon('plus'))), h('p', { class: 'err', role: 'alert' }, err2)),
+    st().habits.length > 0 && h('section', { class: 't-sport' }, h('h3', null, 'Привычки'), h('ul', null, st().habits.map((x) => sport.habitRow(x, day)))),
     h('section', { class: 't-health' }, health.moodScale(day), health.energyScale(day)),
     h('section', { class: 't-diary' }, h('h3', null, 'Пара слов о дне'), h('textarea', { rows: 3, value: note, 'data-k': 'note', 'aria-label': 'Запись в дневник', maxlength: 20000, placeholder: 'Что запомнилось?', oninput: (e) => { note = e.target.value; } })),
     left.length > 0 && h('p', { class: 'hint' }, L.monday(L.addDays(day, 1)) === L.monday(day) ? `На сегодня осталось ${nTasks(left.length)}. Завтра всё само окажется в новом дне.` : `На этой неделе осталось ${nTasks(left.length)}. Завтра решим, что с этим делать.`),
@@ -94,7 +107,7 @@ function restore() {
   });
   inp.click();
 }
-const editWater = () => formSheet('Норма воды', (s) => form([field('Литров в день', decimal('v', st().waterNorm, { 'data-focus': true }))], (f) => { const v = number(f.v); if (!v || v < .5 || v > 10) return 'Введи число от 0,5 до 10.'; s.close(); commit((d) => { d.waterNorm = Math.round(v * 100) / 100; }, 'Норма сохранена'); }), { tint: 'health' });
+const editWater = () => formSheet('Норма воды', (s) => form([field('Литров в день', decimal('v', st().waterNorm, { 'data-focus': true }))], (f) => { const v = number(f.v); if (!v || v < .5 || v > 10) return 'Введи число от 0,5 до 10.'; s.close(); commit((d) => { d.waterNorm = Math.round(v * 100) / 100; }, 'Норма сохранена'); }), { tint: 'sport' });
 export function settings() {
   openSheet('Настройки', (s) => [
     h('section', null, h('h3', null, 'Копия данных'), h('p', { class: 'hint' }, `Данные есть только на этом устройстве. ${st().lastBackup ? `Последняя копия: ${rel(st().lastBackup)}.` : 'Копии пока нет.'} В файл входят и фото. Он не зашифрован, храни его в надёжном месте.`),
@@ -109,21 +122,24 @@ const TABS = [['home', 'Главная'], ['tasks', 'Дела'], null, ['money',
 let shown = null;
 app.go = (v) => {
   if (v === app.view) return scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
-  app.view = v; app.enter = true; V[v].reset?.(); app.render(); scrollTo(0, 0);
+  ghost($('view'), $('app'), 0, 'none'); app.view = v; app.enter = true; app.side = 0; V[v].reset?.(); app.render(); scrollTo(0, 0); reveal($('view'), '#view>*,.chart.draw');
   if (v !== 'home') $('view').focus({ preventScroll: true });
 };
 app.render = () => {
   if (app.locked) return;
-  keepFocus($('app'), () => {
-    const y = scrollY, v = app.view, e = app.enter;
-    $('view').className = `t-${v}` + (e === true ? ' enter' : ''); $('view').setAttribute('aria-label', (TABS.find((t) => t?.[0] === v) || home.planets.find((p) => p.id === v) && [0, home.planets.find((p) => p.id === v).name])[1]);
-    $('view').replaceChildren(...flat(V[v].view()));
+  const y = scrollY, v = app.view, e = app.enter, side = e === 'soft' ? app.side : 0;
+  const paint = () => keepFocus($('app'), () => {
+    if (side && v === shown) ghost($('view'), $('app'), side);
+    $('view').className = `t-${v}` + (e === true ? ' enter' : side ? ' soft' : ''); $('view').style.setProperty('--dx', Math.sign(side) * 36 + 'px'); $('view').setAttribute('aria-label', (TABS.find((t) => t?.[0] === v) || home.planets.find((p) => p.id === v) && [0, home.planets.find((p) => p.id === v).name])[1]);
+    $('view').replaceChildren(...flat(V[v].view())); [...$('view').children].forEach((x, i) => { x.dataset.f ||= 'v' + (x.querySelector('h2')?.textContent || x.className + i); });
     $('date').textContent = `${wdFull(app.day)}, ${dm(app.day)}`;
     $('tabs').replaceChildren(...TABS.map((t) => (t ? h('button', { 'aria-current': t[0] === v ? 'page' : null, 'data-k': 'tab-' + t[0], onclick: () => app.go(t[0]) }, icon(t[0]), t[1]) : h('button', { class: 'plus', 'aria-label': 'Быстрая запись', 'data-k': 'plus', onclick: () => capture() }, icon('plus')))));
     home.sync(shown); shown = v;
     if (e !== true) scrollTo(0, y);
-    app.enter = false;
+    app.enter = false; app.side = 0;
   });
+  if (e) paint(); else flip($('view'), paint);
+  thumbs($('app'), e === true && v !== 'home'); if (e) reveal($('view'), '.chart.draw');
 };
 app.after = () => charts.celebrate();
 

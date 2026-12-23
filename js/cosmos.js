@@ -74,7 +74,7 @@ c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)*
 
 const hex = (h) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.6);
 const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
-const lerp = (a, b, t) => a + (b - a) * t, ease = (t) => (t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+const lerp = (a, b, t) => a + (b - a) * t;
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Шейдеры собираются в фоне: ready() не ждёт, а только спрашивает
@@ -137,11 +137,11 @@ export function system({ canvas, orbits, planets, inset, onmove, onfront }) {
   };
   const look = planets.map((p) => Object.fromEntries(['sea', 'coast', 'land', 'dry', 'atmo'].map((k) => [k, hex(p[k])])));
   const life = planets.map((p) => (still() ? p.life : 0));
-  let W = 0, H = 0, D = 1, angle = 0, target = 0, held = false, vel = 0, focus = 0, focusTo = 0, who = 0, born = performance.now(), prev = born, front = -1, slow = 0, swap = 1, moving = true;
-  const R = [.96, 1.05, 1, .95, 1.06, 1.0];
+  let W = 0, H = 0, D = 1, angle = 0, target = 0, held = false, vel = 0, focus = 0, focusTo = 0, push = 0, who = 0, born = performance.now(), prev = born, front = -1, slow = 0, swap = 1, moving = true;
+  const R = [.96, 1.05, 1, .95, 1.06, 1, 1.03];
   const geo = () => ({ cx: W / 2, cy: H * .475, k: Math.min(W, 470) / 390 });
   const at = (i, a) => { // место планеты: круговая орбита, камера сверху-спереди, с перспективой
-    const { cx, cy, k } = geo(), th = Math.PI / 2 + i * STEP + a, r = 130 * R[i % 6] * k, X = Math.cos(th) * r, Z = Math.sin(th) * r, s = 420 * k / (420 * k - Z);
+    const { cx, cy, k } = geo(), th = Math.PI / 2 + i * STEP + a, r = 130 * R[i % R.length] * k, X = Math.cos(th) * r, Z = Math.sin(th) * r, s = 420 * k / (420 * k - Z);
     return { x: cx + X * s, y: cy + Z * .72 * s, s, z: Z / r, r: 29 * k * s ** 1.65, X, Z };
   };
   const size = () => {
@@ -165,13 +165,14 @@ export function system({ canvas, orbits, planets, inset, onmove, onfront }) {
     if (full && raw > 45 && raw < 400 && t - born > 3000) { if (++slow === 50) { slow = 51; size(); } } // слабый телефон: снижаем чёткость, а не плавность
     if (still()) { angle = target; focus = focusTo; } else {
       if (!held) { vel += ((target - angle) * 70 - vel * 13) * dt; angle += vel * dt; }
-      focus += Math.sign(focusTo - focus) * Math.min(Math.abs(focusTo - focus), dt / .85);
+      for (let i = 0; i < 3; i++) { push += ((focusTo - focus) * 85 - push * 18.4) * dt / 3; focus += push * dt / 3; } // пружина без отскока: её можно развернуть на полпути
+      if (Math.abs(focusTo - focus) < .002 && Math.abs(push) < .03) { focus = focusTo; push = 0; }
     }
     swap = Math.min(1, swap + dt / .5);
     planets.forEach((p, i) => { life[i] += (p.life - life[i]) * (still() ? 1 : Math.min(1, dt * 1.6)); });
-    const f = ease(focus), intro = still() ? 1 : 1 - (1 - Math.min(1, (t - born) / 1600)) ** 4, { cx, cy, k } = geo(), time = still() ? 40 : t / 1000;
+    const f = Math.max(0, Math.min(1, focus)), intro = still() ? 1 : 1 - (1 - Math.min(1, (t - born) / 1600)) ** 4, { cx, cy, k } = geo(), time = still() ? 40 : t / 1000;
     gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const list = planets.map((p, i) => ({ i, ...at(i, angle + (1 - intro) * -1.5) }));
+    const list = planets.map((p, i) => { const q = at(i, angle + (1 - intro) * -1.5); if (!still()) { q.x += Math.sin(time * .43 + i * 2.1) * 1.6 * k; q.y += Math.sin(time * .61 + i * 1.7) * 2.6 * k; } return { i, ...q }; }); // лёгкое парение
     const star = () => { S.use(); quad(S, cx, cy - f * 120, 25 * k, 5.5); S.n1('time', time); S.n1('power', .7); S.n1('fade', (1 - f) * intro); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
     let sun = false; const me = list[who];
     for (const q of [...list].sort((a, b) => (a.i === who && focus > 0 ? 1 : b.i === who && focus > 0 ? -1 : a.Z - b.Z))) {

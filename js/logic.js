@@ -76,11 +76,12 @@ export const plural = (n, one, few, many) => {
 
 // ---------- состояние ----------
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-export const WATER = 2.5;
+export const WATER = 2.5, STEPS = 8000, MAX_METRICS = 8;
 export const TYPES = [['gym', 'Зал'], ['run', 'Бег'], ['walk', 'Ходьба'], ['home', 'Дома'], ['other', 'Другое']];
 export const empty = () => ({
   v: 2, tasks: [], ideas: [], expenses: [], incomes: [], salary: null, limit: null, goals: [], moves: [], debts: [], payments: [],
   cats: baseCats(), kgGoal: null, habits: [], health: {}, waterNorm: WATER, workouts: [], types: [], body: [], shots: [], diary: {}, subjects: [], study: [], shifts: [],
+  meals: [], eatPlans: {}, plans: [], metrics: [], stepNorm: STEPS, me: null, pains: [], labs: [],
   evenings: [], badges: {}, seen: {}, lastBackup: null, started: null,
 });
 
@@ -133,15 +134,25 @@ export function normalize(raw) {
   s.payments = list(raw.payments, (o) => str(o.name) && int(o.amount, 1, CENTS) && day(o.date) && {
     id: id(o), name: str(o.name), amount: o.amount, date: o.date, anchor: int(o.anchor, 1, 31) ?? +o.date.slice(8), monthly: !!o.monthly });
   s.habits = list(raw.habits, (o) => str(o.name) && { id: id(o), name: str(o.name), days: Array.isArray(o.days) ? o.days.filter(isDay) : [] }).slice(0, MAX_HABITS);
-  s.health = byDay(raw.health, (o) => ({ water: num(o.water, .01, 15), food: int(o.food, 1, 3), mood: int(o.mood, 1, 5), energy: int(o.energy, 1, 5) }));
+  s.health = byDay(raw.health, (o) => ({ water: num(o.water, .01, 15), food: int(o.food, 1, 3), mood: int(o.mood, 1, 5), energy: int(o.energy, 1, 5), steps: int(o.steps, 1, 200000), note: str(o.note, 5000).trim() || null }));
+  s.stepNorm = int(raw.stepNorm, 500, 100000) ?? STEPS;
   s.waterNorm = num(raw.waterNorm, .5, 10) ?? WATER;
   s.types = list(raw.types, (o) => str(o.name, 40) && { id: id(o), name: str(o.name, 40) });
   s.workouts = list(raw.workouts, (o) => day(o.date) && slim({ id: id(o), date: o.date, type: ref(o.type) || 'other', min: int(o.min, 1, 1440), km: num(o.km, .01, 1000), note: str(o.note) || null,
     sets: Array.isArray(o.sets) && o.sets.length ? list(o.sets, (x) => str(x.ex, 80) && int(x.reps, 1, 1000) && { ex: str(x.ex, 80), kg: num(x.kg, 0, 1000) ?? 0, reps: x.reps, n: int(x.n, 1, 50) ?? 1 }) : null }));
-  s.body = list(raw.body, (o) => { const r = slim({ date: day(o.date), kg: num(o.kg, 20, 400), waist: num(o.waist, 30, 300), chest: num(o.chest, 30, 300) }); return r.date && Object.keys(r).length > 1 && r; });
+  s.plans = list(raw.plans, (o) => day(o.date) && ref(o.type) && { id: id(o), date: o.date, type: ref(o.type) });
+  s.metrics = list(raw.metrics, (o) => ref(o.id) && str(o.name, 40).trim() && { id: ref(o.id), name: str(o.name, 40).trim(), unit: str(o.unit, 12).trim() }).filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i).slice(0, MAX_METRICS);
+  const own = (x) => { const r = {}; for (const m of s.metrics) { const v = num(obj(x)[m.id], 0, 1e6); if (v !== null) r[m.id] = v; } return Object.keys(r).length ? r : null; };
+  s.body = list(raw.body, (o) => { const r = slim({ date: day(o.date), kg: num(o.kg, 20, 400), waist: num(o.waist, 30, 300), chest: num(o.chest, 30, 300), own: own(o.own) }); return r.date && Object.keys(r).length > 1 && r; });
   const kg = obj(raw.kgGoal), aim = num(kg.kg, 20, 400);
   if (aim) s.kgGoal = { kg: aim, start: num(kg.start, 20, 400), date: day(kg.date) };
   s.shots = list(raw.shots, (o) => day(o.date) && ref(o.photo) && { id: id(o), date: o.date, photo: ref(o.photo) });
+  s.meals = list(raw.meals, (o) => day(o.date) && int(o.kcal, 1, 20000) && slim({ id: id(o), date: o.date, kcal: o.kcal, p: num(o.p, 0, 2000), f: num(o.f, 0, 2000), c: num(o.c, 0, 2000), note: str(o.note, 200) || null }));
+  for (const [k, o] of Object.entries(obj(raw.eatPlans))) if (isDay(k) && int(obj(o).kcal, 1000, 140000)) s.eatPlans[monday(k)] = slim({ kcal: o.kcal, p: int(o.p, 1, 1000), f: int(o.f, 1, 1000), c: int(o.c, 1, 2000) });
+  const me = slim({ height: num(obj(raw.me).height, 100, 250), born: int(obj(raw.me).born, 1900, 2100), sex: ['m', 'f'].includes(obj(raw.me).sex) ? raw.me.sex : null, act: int(obj(raw.me).act, 0, 2) }); if (Object.keys(me).length) s.me = me;
+  s.pains = list(raw.pains, (o) => day(o.date) && str(o.what, 60).trim() && slim({ id: id(o), date: o.date, what: str(o.what, 60).trim(), level: int(o.level, 1, 5) ?? 3, note: str(o.note, 1000) || null }));
+  s.labs = list(raw.labs, (o) => day(o.date) && str(o.name, 100) && slim({ id: id(o), date: o.date, name: str(o.name, 100), photo: ref(o.photo), note: str(o.note, 1000) || null,
+    vals: list(o.vals, (x) => str(x.name, 60) && num(x.value, 0, 1e7) !== null && slim({ name: str(x.name, 60), value: num(x.value, 0, 1e7), unit: str(x.unit, 20) || null, lo: num(x.lo, 0, 1e7), hi: num(x.hi, 0, 1e7) })) }));
   s.diary = byDay(raw.diary, (o) => ({ text: str(o.text, 20000) || null, photo: ref(o.photo) }));
   s.subjects = list(raw.subjects, (o) => str(o.name, 80) && { id: id(o), name: str(o.name, 80), level: str(o.level, 60), exam: day(o.exam) });
   s.study = list(raw.study, (o) => ref(o.subject) && int(o.min, 1, 1440) && day(o.date) && { id: id(o), subject: ref(o.subject), date: o.date, min: o.min });
@@ -153,18 +164,24 @@ export function normalize(raw) {
   s.started = day(raw.started);
   return s;
 }
-export const photoIds = (s) => [...s.goals.map((g) => g.cover), ...s.shots.map((x) => x.photo), ...Object.values(s.diary).map((x) => x.photo)].filter(Boolean);
+export const photoIds = (s) => [...s.goals.map((g) => g.cover), ...s.shots.map((x) => x.photo), ...s.labs.map((x) => x.photo), ...Object.values(s.diary).map((x) => x.photo)].filter(Boolean);
 
 // ---------- жизнь планет ----------
 // Активность сферы по дням, от 0 до 1. Доля нужна, чтобы одна мелочь не равнялась полному дню.
-export const SPHERES = ['tasks', 'money', 'health', 'goals', 'diary', 'study'];
+export const SPHERES = ['tasks', 'money', 'health', 'sport', 'diary', 'goals', 'study'];
 export function activity(s, k) {
   const m = {}, add = (d, v) => { if (d) m[d] = Math.min(1, (m[d] || 0) + v); };
   if (k === 'tasks') for (const t of s.tasks) add(t.done, m[t.done] ? .2 : .6);
   if (k === 'money') { for (const x of [...s.expenses, ...s.incomes, ...s.moves]) add(x.date, 1); for (const d of s.evenings) add(d, 1); }
   if (k === 'health') {
-    for (const d in s.health) { const o = s.health[d]; add(d, (o.water ? (o.water >= s.waterNorm ? .4 : .2) : 0) + (o.mood ? .2 : 0) + (o.energy ? .2 : 0) + (o.food ? .2 : 0)); }
-    for (const x of s.workouts) add(x.date, .5);
+    for (const d in s.health) { const o = s.health[d]; add(d, (o.mood ? .5 : 0) + (o.energy ? .3 : 0) + (o.note ? .3 : 0)); }
+    for (const x of s.pains) add(x.date, .3);
+    for (const x of s.labs) add(x.date, 1);
+  }
+  if (k === 'sport') {
+    for (const d in s.health) { const o = s.health[d]; add(d, (o.water ? (o.water >= s.waterNorm ? .3 : .15) : 0) + (o.steps ? (o.steps >= s.stepNorm ? .3 : .15) : 0) + (o.food ? .15 : 0)); }
+    for (const d of new Set(s.meals.map((x) => x.date))) add(d, .4);
+    for (const x of s.workouts) add(x.date, .6);
     for (const x of s.body) add(x.date, .3);
     for (const x of s.shots) add(x.date, .3);
     for (const x of s.habits) for (const d of x.days) add(d, .2);
@@ -175,7 +192,7 @@ export function activity(s, k) {
   return m;
 }
 // Сколько активных дней из всех достаточно для полного расцвета: дела каждый будний день, цели раз в четыре дня
-const FREQ = { tasks: .7, money: .7, health: .7, goals: .25, diary: .5, study: .45 };
+const FREQ = { tasks: .7, money: .7, health: .6, sport: .7, goals: .25, diary: .5, study: .45 };
 // Последние 30 дней, вес дня падает с 1 до 0,2. Сегодня без записей не считается пропуском. Степень 0,7 даёт первым дням заметный отклик.
 export function life(s, k, today, act = activity(s, k)) {
   const from = act[today] ? 0 : 1; let got = 0, all = 0;
@@ -242,6 +259,8 @@ export function dropMove(s, mid) { const m = s.moves.find((x) => x.id === mid); 
 export function dropCat(s, k) { if (k === 'fun') return; for (const e of s.expenses) if (e.cat === k) e.cat = 'fun'; s.cats = s.cats.filter((c) => c.id !== k); }
 
 // ---------- цели ----------
+// Порядок меняется только среди непройденных шагов
+export function moveStep(g, sid, by) { const go = g.steps.filter((x) => !x.done), a = go.findIndex((x) => x.id === sid), b = go[a + by]; if (a < 0 || !b) return; const i = g.steps.indexOf(go[a]), j = g.steps.indexOf(b); [g.steps[i], g.steps[j]] = [g.steps[j], g.steps[i]]; }
 export const daysTo = (d, today) => Math.round((toDate(d) - toDate(today)) / 864e5);
 export function goalState(g, today) {
   const parts = []; if (g.steps.length) parts.push(g.steps.filter((x) => x.done).length / g.steps.length); if (g.target) parts.push(Math.min(1, g.saved / g.target));
@@ -256,6 +275,12 @@ export function goalState(g, today) {
 }
 
 // ---------- тренировки ----------
+// Неделя: что сделано и что из плана ещё впереди. План закрывает тренировка того же вида в тот же день.
+export const planLeft = (s, d) => { const had = s.workouts.filter((w) => w.date === d).map((w) => w.type); return s.plans.filter((p) => { if (p.date !== d) return false; const i = had.indexOf(p.type); if (i < 0) return true; had.splice(i, 1); return false; }); };
+export const weekSport = (s, mon) => [...Array(7)].map((_, i) => { const d = addDays(mon, i); return { d, done: s.workouts.filter((w) => w.date === d), left: planLeft(s, d), plan: s.plans.filter((p) => p.date === d).length }; });
+export function copyPlan(s, from, to) { for (const p of s.plans.filter((x) => x.date >= from && x.date <= addDays(from, 6))) s.plans.push({ id: uid(), date: addDays(to, daysTo(p.date, from)), type: p.type }); }
+// Разные тренировки, свежие сверху: их можно повторить. Тот же набор упражнений считаем одной.
+export function repeats(s, n = 6) { const m = new Map(); for (const w of [...s.workouts].sort((a, b) => b.date.localeCompare(a.date))) { const k = w.type + '|' + (w.sets || []).map((x) => x.ex.toLowerCase()).sort().join(); if (!m.has(k)) m.set(k, w); } return [...m.values()].slice(0, n); }
 export const minutes = (s, from, to) => s.workouts.reduce((n, w) => n + (w.date >= from && w.date <= to ? w.min || 0 : 0), 0);
 export const pace = (w) => (w.km && w.min ? w.min / w.km : null);
 export const paceText = (p) => { const t = Math.round(p * 60); return `${Math.floor(t / 60)}:${p2(t % 60)} мин/км`; };
@@ -300,6 +325,19 @@ export function links(s, today, days = 90) {
   return out;
 }
 
+// ---------- самочувствие и анализы ----------
+// Что беспокоит чаще: дни и средняя сила за период
+export function painStats(s, from, to) {
+  const m = {}; for (const x of s.pains) if (x.date >= from && x.date <= to) { const o = (m[x.what.toLowerCase()] ||= { what: x.what, days: new Set(), sum: 0, n: 0, last: '' }); o.days.add(x.date); o.sum += x.level; o.n++; if (x.date > o.last) { o.last = x.date; o.what = x.what; } }
+  return Object.values(m).map((o) => ({ what: o.what, days: o.days.size, level: o.sum / o.n, last: o.last })).sort((a, b) => b.days - a.days || b.last.localeCompare(a.last));
+}
+export const labState = (x) => (x.lo !== undefined && x.value < x.lo ? 'low' : x.hi !== undefined && x.value > x.hi ? 'high' : x.lo !== undefined || x.hi !== undefined ? 'ok' : null);
+// Каждый показатель анализов со всей историей, даже если названия анализов разные
+export function markers(s) {
+  const m = {}; for (const l of [...s.labs].sort((a, b) => a.date.localeCompare(b.date))) for (const v of l.vals) (m[v.name.toLowerCase()] ||= { key: v.name.toLowerCase(), list: [] }).list.push({ ...v, date: l.date, lab: l.id });
+  return Object.values(m).map((o) => ({ ...o, name: o.list.at(-1).name, last: o.list.at(-1), state: labState(o.list.at(-1)) })).sort((a, b) => b.last.date.localeCompare(a.last.date) || a.name.localeCompare(b.name));
+}
+
 // ---------- копия ----------
-export const hasData = (s) => ['tasks', 'ideas', 'expenses', 'incomes', 'debts', 'payments', 'habits', 'goals', 'workouts', 'body', 'shots', 'subjects', 'shifts'].some((k) => s[k].length) || !!(Object.keys(s.health).length || Object.keys(s.diary).length);
+export const hasData = (s) => ['tasks', 'ideas', 'expenses', 'incomes', 'debts', 'payments', 'habits', 'goals', 'workouts', 'body', 'shots', 'subjects', 'shifts', 'meals', 'plans', 'pains', 'labs'].some((k) => s[k].length) || !!(Object.keys(s.health).length || Object.keys(s.diary).length);
 export const backupDue = (s, today) => hasData(s) && addDays(s.lastBackup || s.started || today, 7) <= today;

@@ -12,12 +12,12 @@ export function row(t) {
   const yes = h('span', { class: 'y' }, icon('check'), t.done ? 'Вернуть' : 'Сделано'), no = h('span', { class: 't' }, word, icon('later'));
   const face = h('div', { class: 'face' }, h('button', { class: 'tick', role: 'checkbox', 'aria-label': t.text, 'aria-checked': String(!!t.done), 'data-k': 't' + t.id, onclick: () => toggle(t) }, icon('check')),
     h('button', { class: 'text', onclick: () => edit(t.id) }, t.text), !t.done && h('button', { class: 'later', 'aria-label': `${late ? 'Перенести на завтра' : 'Перенести на день позже'}: ${t.text}`, onclick: () => move() }, icon('later')));
-  const li = h('li', { class: 'swipe' + (t.done ? ' done' : '') + (app.flash === t.id ? ' just' : '') }, h('div', { class: 'under', 'aria-hidden': 'true' }, yes, no), face);
+  const li = h('li', { 'data-f': 't' + t.id, class: 'swipe' + (t.done ? ' done' : '') + (app.flash === t.id ? ' just' : '') }, h('div', { class: 'under', 'aria-hidden': 'true' }, yes, no), face);
   function move() { vanish(li, () => commit((d) => { const x = find(d, t.id); if (x) x.day = to; }, late ? 'Перенесено на завтра' : `Перенесено: ${rel(to)}`)); }
   return swiper(li, face, { yes, no, right: () => toggle(t, true), left: t.done ? null : move });
 }
 
-function dayOptions() {
+export function dayOptions() {
   const d0 = app.day, out = [[d0, 'Сегодня'], [L.addDays(d0, 1), 'Завтра']];
   for (let d = L.addDays(d0, 2); out.length < 7; d = L.addDays(d, 1)) out.push([d, `${WD[(L.toDate(d).getDay() + 6) % 7]}, ${+d.slice(8)}`]);
   return [...out, ['', 'Потом']];
@@ -59,8 +59,8 @@ export const reviewCall = () => { const n = L.stale(st(), app.day).length; retur
 
 export function view() {
   const day = app.day, mon = L.addDays(L.monday(day), shift * 7), days = [...Array(7)].map((_, i) => L.addDays(mon, i)), per = days.map((d) => L.tasksOn(st(), d)), max = Math.max(4, ...per.map((x) => x.length));
-  const later = st().tasks.filter((t) => !t.day && !t.done), ideas = st().ideas, turn = (n) => { shift += n; app.render(); };
-  return [chips('Раздел', [['week', 'Неделя'], ['later', `Потом${later.length ? ' ' + later.length : ''}`], ['ideas', `Идеи${ideas.length ? ' ' + ideas.length : ''}`]], seg, (v) => { seg = v; app.enter = 'soft'; app.render(); }),
+  const later = st().tasks.filter((t) => !t.day && !t.done), ideas = st().ideas, turn = (n) => { shift += n; app.side = n; app.enter = 'soft'; app.render(); };
+  return [chips('Раздел', [['week', 'Неделя'], ['later', `Потом${later.length ? ' ' + later.length : ''}`], ['ideas', `Идеи${ideas.length ? ' ' + ideas.length : ''}`]], seg, (v) => { const o = ['week', 'later', 'ideas']; app.side = o.indexOf(v) - o.indexOf(seg); seg = v; app.enter = 'soft'; app.render(); }),
     reviewCall(),
     seg === 'week' ? [
       h('section', { class: 'glass card' }, h('div', { class: 'row' }, h('button', { class: 'round', 'aria-label': 'Предыдущая неделя', 'data-k': 'wp', onclick: () => turn(-1) }, icon('left')), h('h2', null, shift === 0 ? 'Эта неделя' : shift === 1 ? 'Следующая неделя' : `${dm(days[0])} – ${dm(days[6])}`), h('button', { class: 'round', 'aria-label': 'Следующая неделя', 'data-k': 'wn', onclick: () => turn(1) }, icon('right'))),
