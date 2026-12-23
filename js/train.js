@@ -2,7 +2,6 @@
 import * as L from './logic.js';
 import * as S from './store.js';
 import { h, icon } from './dom.js';
-import { spinner } from './models.js';
 import { app, st, commit, undo, toast, openSheet, formSheet, form, field, text, primary, quiet, add, chips, call, number, comma, cap, rel, one, hours, plural } from './ui.js';
 import { fresh, editWorkout } from './sport.js';
 const T = { tint: 'sport' }, RESTS = [[60, '1 мин'], [90, '1,5 мин'], [120, '2 мин'], [180, '3 мин']];
@@ -58,7 +57,7 @@ function more() {
 }
 function finish(s) {
   const before = L.records(st()); let w = null; s.close(); if (!commit((d) => { w = L.endLive(d, Date.now()); }) || !w) return; const rec = fresh(before, w), n = w.sets.reduce((a, x) => a + x.n, 0), kg = w.sets.reduce((a, x) => a + x.n * x.kg * x.reps, 0);
-  if (!app.sheet) openSheet('Тренировка записана', (q) => [h('div', { class: 'prize' }, spinner('sport', 'big'), h('h3', null, rec || `${hours(w.min)}, ${sets(n)}`), h('p', { class: 'hint' }, [rec && `${hours(w.min)}, ${sets(n)}`, kg > 0 && `Всего поднято ${Math.round(kg).toLocaleString('ru-RU')} кг`].filter(Boolean).join('. '))), primary('Готово', { onclick: q.close }), quiet('Поправить запись', () => { q.close(); editWorkout(w.id); })], T);
+  if (!app.sheet) openSheet('Тренировка записана', (q) => [h('div', { class: 'prize' }, h('h3', null, rec || `${hours(w.min)}, ${sets(n)}`), h('p', { class: 'hint' }, [rec && `${hours(w.min)}, ${sets(n)}`, kg > 0 && `Всего поднято ${Math.round(kg).toLocaleString('ru-RU')} кг`].filter(Boolean).join('. '))), primary('Готово', { onclick: q.close }), quiet('Поправить запись', () => { q.close(); editWorkout(w.id); })], T);
   toast('Тренировка записана', 'Отменить', () => { app.sheet?.close(); undo(); });
 }
 // Начать: по одной из прошлых тренировок или с чистого листа

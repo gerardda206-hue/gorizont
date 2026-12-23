@@ -1,7 +1,6 @@
 // Главная: система планет, кольца дня и дела на сегодня. Здесь же «сцена» с планетой для разделов.
 import { backdrop, system, still } from './cosmos.js';
 import { h, icon, tween } from './dom.js';
-import { model, spinner } from './models.js';
 import * as L from './logic.js';
 import * as S from './store.js';
 import { app, st, $, commit, call, chips, one, euro, plural, nTasks, nDays, rel, hours, dm, TINT, flat } from './ui.js';
@@ -86,7 +85,6 @@ function place(list, f) {
   for (const q of list) {
     const b = spots[q.i], d = Math.max(46, q.sr * 2); b.style.width = b.style.height = d + 'px'; b.style.transform = `translate(${q.sx - d / 2}px,${q.sy - d / 2}px)`; b.style.zIndex = 2 + Math.round((q.z + 1) * 5);
     const s = b.firstChild; s.style.opacity = Math.max(0, Math.min(1, (.93 - q.z) * 7)) * (.72 + .28 * (q.z + 1) / 2) * q.fade; s.style.top = d / 2 + q.sr + 3 + 'px';
-    const m = b.lastChild, k = Math.max(26, Math.min(76, q.sr * 1.42)) / 76, a = still() ? .8 : .8 + Math.sin(performance.now() / 1900 + q.i * 1.7) * .16; m.style.transform = `translate(${d / 2 + Math.cos(a) * q.sr * .98 - 38}px,${d / 2 - Math.sin(a) * q.sr * .98 - 38}px) scale(${k})`; m.style.opacity = q.fade * Math.min(1, .75 + .25 * (q.z + 1)); // модель кружит у планеты, как спутник
     b.style.visibility = f > .5 ? 'hidden' : '';
   }
 }
@@ -100,7 +98,6 @@ export function sync(prev) {
   planets.forEach((p, n) => { p.life = L.life(st(), p.id, app.day); spots[n].setAttribute('aria-label', `${p.name}: планета ${word(p.life)}`); });
   document.body.dataset.stage = k === 'home' ? 'home' : isSphere(k) ? 'one' : 'none';
   if (prev !== k) { shown = null; touched = performance.now(); if (isSphere(k)) sys?.open(i); else sys?.close(); }
-  if (prev !== k) $('model').replaceChildren(...(isSphere(k) ? [spinner(k)] : []));
   if (k === 'home') { $('hero').replaceChildren(); caption(sys ? Math.max(0, sys.front) : 0, true); if (flatMode) plain(); return; }
   $('now').replaceChildren(); if (!isSphere(k)) return $('hero').replaceChildren(); const p = planets[i], tab = k === 'tasks' || k === 'money';
   $('hero').style.setProperty('--hue', TINT[k]);
@@ -108,7 +105,7 @@ export function sync(prev) {
 }
 export function mount() {
   const stage = $('stage');
-  spots = planets.map((p, i) => h('button', { onclick: () => tap(i) }, h('span', { 'aria-hidden': 'true' }, p.name), model(p.id, 'sat'))); $('spots').append(...spots);
+  spots = planets.map((p, i) => h('button', { onclick: () => tap(i) }, h('span', { 'aria-hidden': 'true' }, p.name))); $('spots').append(...spots);
   $('find').append(icon('find')); $('find').addEventListener('click', find); $('gear').append(icon('gear')); $('gear').addEventListener('click', settings);
   const inset = () => parseFloat(getComputedStyle(stage).paddingTop) || 0;
   try { sky = backdrop($('sky')); } catch (e) { console.warn(e.message); }
